@@ -1,0 +1,1013 @@
+{
+  "format": "fw12_scene",
+  "version": 1,
+  "data": {
+    "settings": {
+      "uiCanvas": {
+        "referenceResolution": [
+          1280,
+          720
+        ],
+        "matchWidthOrHeight": 0.5
+      }
+    },
+    "materials": [
+      {
+        "id": "#m1",
+        "fields": {
+          "shader": {
+            "standard": "Lit"
+          },
+          "baseColor": [
+            1,
+            0.550000011920929,
+            0.20000000298023224,
+            1
+          ],
+          "baseColorTexture": "Textures/Checker.png",
+          "doubleSided": false,
+          "alphaMode": "Opaque",
+          "alphaCutoff": 0.5,
+          "unlit": false,
+          "toonTexture": null,
+          "sphereTexture": null,
+          "sphereMode": "None",
+          "outline": false,
+          "outlineColor": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "outlineSize": 1,
+          "outlineAveragedNormals": true,
+          "outlineTechnique": "VertexShader",
+          "emissionStrength": 0,
+          "emissionMask": "None",
+          "specular": false,
+          "specularColor": [
+            1,
+            1,
+            1
+          ],
+          "specularPower": 30,
+          "specularSoftness": 0,
+          "rim": false,
+          "rimColor": [
+            1,
+            1,
+            1
+          ],
+          "rimPower": 3,
+          "rimSoftness": 0.5,
+          "metallic": 0,
+          "roughness": 1,
+          "normalTexture": null,
+          "normalScale": 1,
+          "metallicRoughnessTexture": null,
+          "occlusionTexture": null,
+          "occlusionStrength": 1,
+          "emissiveColor": [
+            1,
+            1,
+            1
+          ],
+          "emissiveTexture": null,
+          "custom0": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "custom1": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "custom2": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "custom3": [
+            0,
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      {
+        "id": "#m2",
+        "fields": {
+          "shader": {
+            "standard": "Lit"
+          },
+          "baseColor": [
+            0.550000011920929,
+            0.550000011920929,
+            0.6000000238418579,
+            1
+          ],
+          "baseColorTexture": null,
+          "doubleSided": false,
+          "alphaMode": "Opaque",
+          "alphaCutoff": 0.5,
+          "unlit": false,
+          "toonTexture": null,
+          "sphereTexture": null,
+          "sphereMode": "None",
+          "outline": false,
+          "outlineColor": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "outlineSize": 1,
+          "outlineAveragedNormals": true,
+          "outlineTechnique": "VertexShader",
+          "emissionStrength": 0,
+          "emissionMask": "None",
+          "specular": false,
+          "specularColor": [
+            1,
+            1,
+            1
+          ],
+          "specularPower": 30,
+          "specularSoftness": 0,
+          "rim": false,
+          "rimColor": [
+            1,
+            1,
+            1
+          ],
+          "rimPower": 3,
+          "rimSoftness": 0.5,
+          "metallic": 0,
+          "roughness": 1,
+          "normalTexture": null,
+          "normalScale": 1,
+          "metallicRoughnessTexture": null,
+          "occlusionTexture": null,
+          "occlusionStrength": 1,
+          "emissiveColor": [
+            1,
+            1,
+            1
+          ],
+          "emissiveTexture": null,
+          "custom0": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "custom1": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "custom2": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "custom3": [
+            0,
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      {
+        "id": "#m3",
+        "fields": {
+          "shader": {
+            "standard": "Lit"
+          },
+          "baseColor": [
+            0.8500000238418579,
+            0.3499999940395355,
+            0.3499999940395355,
+            1
+          ],
+          "baseColorTexture": "Textures/Checker.png",
+          "doubleSided": false,
+          "alphaMode": "Opaque",
+          "alphaCutoff": 0.5,
+          "unlit": false,
+          "toonTexture": null,
+          "sphereTexture": null,
+          "sphereMode": "None",
+          "outline": false,
+          "outlineColor": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "outlineSize": 1,
+          "outlineAveragedNormals": true,
+          "outlineTechnique": "VertexShader",
+          "emissionStrength": 0,
+          "emissionMask": "None",
+          "specular": false,
+          "specularColor": [
+            1,
+            1,
+            1
+          ],
+          "specularPower": 30,
+          "specularSoftness": 0,
+          "rim": false,
+          "rimColor": [
+            1,
+            1,
+            1
+          ],
+          "rimPower": 3,
+          "rimSoftness": 0.5,
+          "metallic": 0,
+          "roughness": 1,
+          "normalTexture": null,
+          "normalScale": 1,
+          "metallicRoughnessTexture": null,
+          "occlusionTexture": null,
+          "occlusionStrength": 1,
+          "emissiveColor": [
+            1,
+            1,
+            1
+          ],
+          "emissiveTexture": null,
+          "custom0": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "custom1": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "custom2": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "custom3": [
+            0,
+            0,
+            0,
+            0
+          ]
+        }
+      }
+    ],
+    "objects": [
+      {
+        "id": "778e96b556e236f0",
+        "name": "MainCamera",
+        "active": true,
+        "parent": null,
+        "transform": {
+          "position": [
+            0,
+            2.5,
+            -5
+          ],
+          "rotation": [
+            0.22975291311740875,
+            0,
+            0,
+            0.9732490181922913
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "type": "Engine::CameraComponent",
+            "enabled": true,
+            "fields": {
+              "fieldOfView": 1.0471975803375244,
+              "nearZ": 0.10000000149011612,
+              "farZ": 1000,
+              "clearColor": [
+                0.6200000047683716,
+                0.6600000262260437,
+                0.7200000286102295,
+                1
+              ],
+              "priority": 0,
+              "bloom": true,
+              "bloomThreshold": 1,
+              "bloomIntensity": 0.30000001192092896,
+              "bloomSoftKnee": 0,
+              "exposure": 1,
+              "toneMapping": "None",
+              "toneMappingShoulderStart": 0.800000011920929,
+              "saturation": 1,
+              "filmGrain": 0,
+              "outputGamma": 1,
+              "dither": true,
+              "fxaa": false,
+              "ambientOcclusion": false,
+              "ambientOcclusionRadius": 1,
+              "ambientOcclusionStrength": 1,
+              "ambientOcclusionRayCount": 4
+            }
+          },
+          {
+            "type": "Engine::SkyComponent",
+            "enabled": true,
+            "fields": {
+              "sunSize": 0.03999999910593033,
+              "sunSizeConvergence": 5,
+              "atmosphereThickness": 1,
+              "skyTint": [
+                0.5,
+                0.5,
+                0.5
+              ],
+              "groundColor": [
+                0.550000011920929,
+                0.5799999833106995,
+                0.6299999952316284
+              ],
+              "exposure": 1.2999999523162842,
+              "environmentLighting": false,
+              "environmentIntensity": 1
+            }
+          },
+          {
+            "type": "Engine::AudioListener",
+            "enabled": true,
+            "fields": {}
+          }
+        ]
+      },
+      {
+        "id": "4dee11b335126789",
+        "name": "Sun",
+        "active": true,
+        "parent": null,
+        "transform": {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0.4334794580936432,
+            0.42721807956695557,
+            -0.24543187022209167,
+            0.7545485496520996
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "type": "Engine::LightComponent",
+            "enabled": true,
+            "fields": {
+              "type": "Directional",
+              "color": [
+                1,
+                1,
+                1
+              ],
+              "intensity": 1,
+              "range": 10,
+              "spotAngle": 0.5235987901687622,
+              "spotInnerAngle": 0.3490658402442932,
+              "distanceFade": true,
+              "debugLines": true,
+              "ambientColor": [
+                0.20000000298023224,
+                0.20000000298023224,
+                0.25
+              ],
+              "shadowCasting": true,
+              "shadowTechnique": "ShadowMap",
+              "shadowDistance": 20,
+              "shadowStrength": 1,
+              "shadowCascadeCount": 4,
+              "shadowDepthBias": 1,
+              "shadowNormalBias": 1
+            }
+          }
+        ]
+      },
+      {
+        "id": "b6d670cf1e11ebf2",
+        "name": "ParentCube",
+        "active": true,
+        "parent": null,
+        "transform": {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0.2090509533882141,
+            0,
+            0.9779047966003418
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "type": "Engine::MeshRenderer",
+            "enabled": true,
+            "fields": {
+              "mesh": "builtin:cube",
+              "materials": [
+                "#m1"
+              ],
+              "castShadows": true,
+              "receiveShadows": true,
+              "layer": 100,
+              "orderInLayer": 0
+            }
+          },
+          {
+            "type": "Spinner",
+            "enabled": true,
+            "fields": {
+              "axis": [
+                0,
+                1,
+                0
+              ],
+              "speed": 0.7853981852531433
+            }
+          }
+        ]
+      },
+      {
+        "id": "831a7a1876873b75",
+        "name": "StackFloor",
+        "active": true,
+        "parent": null,
+        "transform": {
+          "position": [
+            2.9000000953674316,
+            -1.600000023841858,
+            0.5
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            3.200000047683716,
+            0.20000000298023224,
+            2
+          ]
+        },
+        "components": [
+          {
+            "type": "Engine::MeshRenderer",
+            "enabled": true,
+            "fields": {
+              "mesh": "builtin:cube",
+              "materials": [
+                "#m2"
+              ],
+              "castShadows": true,
+              "receiveShadows": true,
+              "layer": 100,
+              "orderInLayer": 0
+            }
+          }
+        ]
+      },
+      {
+        "id": "d760fa158645b34a",
+        "name": "StackBox",
+        "active": true,
+        "parent": null,
+        "transform": {
+          "position": [
+            3.399996042251587,
+            -1.2500003576278687,
+            0.4999999701976776
+          ],
+          "rotation": [
+            -1.745471996106307e-11,
+            3.172297056153184e-06,
+            -7.457856381065664e-12,
+            1
+          ],
+          "scale": [
+            0.5,
+            0.5,
+            0.5
+          ]
+        },
+        "components": [
+          {
+            "type": "Engine::MeshRenderer",
+            "enabled": true,
+            "fields": {
+              "mesh": "builtin:cube",
+              "materials": [
+                "#m3"
+              ],
+              "castShadows": true,
+              "receiveShadows": true,
+              "layer": 100,
+              "orderInLayer": 0
+            }
+          }
+        ]
+      },
+      {
+        "id": "b402f611c6b594e9",
+        "name": "StackBox",
+        "active": true,
+        "parent": null,
+        "transform": {
+          "position": [
+            3.450000047683716,
+            -0.4671252369880676,
+            0.5
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            0.5,
+            0.5,
+            0.5
+          ]
+        },
+        "components": [
+          {
+            "type": "Engine::MeshRenderer",
+            "enabled": true,
+            "fields": {
+              "mesh": "builtin:cube",
+              "materials": [
+                "#m3"
+              ],
+              "castShadows": true,
+              "receiveShadows": true,
+              "layer": 100,
+              "orderInLayer": 0
+            }
+          }
+        ]
+      },
+      {
+        "id": "fe26a4a1c07f4ffc",
+        "name": "StackBox",
+        "active": true,
+        "parent": null,
+        "transform": {
+          "position": [
+            3.3499999046325684,
+            0.33287471532821655,
+            0.5
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            0.5,
+            0.5,
+            0.5
+          ]
+        },
+        "components": [
+          {
+            "type": "Engine::MeshRenderer",
+            "enabled": true,
+            "fields": {
+              "mesh": "builtin:cube",
+              "materials": [
+                "#m3"
+              ],
+              "castShadows": true,
+              "receiveShadows": true,
+              "layer": 100,
+              "orderInLayer": 0
+            }
+          }
+        ]
+      },
+      {
+        "id": "63f092c6bf9b2c2a",
+        "name": "UiPanel",
+        "active": true,
+        "parent": null,
+        "transform": {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "type": "Engine::UiImage",
+            "enabled": true,
+            "fields": {
+              "texture": null,
+              "color": [
+                0.05000000074505806,
+                0.05999999865889549,
+                0.07999999821186066,
+                0.550000011920929
+              ],
+              "uvRect": [
+                0,
+                0,
+                1,
+                1
+              ],
+              "nineSliceLeft": 0,
+              "nineSliceTop": 0,
+              "nineSliceRight": 0,
+              "nineSliceBottom": 0,
+              "nineSliceBorderScale": 1,
+              "nineSliceDrawCenter": true,
+              "groupAlpha": 1,
+              "anchorMin": [
+                0,
+                1
+              ],
+              "anchorMax": [
+                0,
+                1
+              ],
+              "pivot": [
+                0,
+                1
+              ],
+              "anchoredPosition": [
+                16,
+                -16
+              ],
+              "sizeDelta": [
+                320,
+                96
+              ],
+              "rotation": 0,
+              "layer": 100,
+              "orderInLayer": 0
+            }
+          },
+          {
+            "type": "Engine::UiText",
+            "enabled": true,
+            "fields": {
+              "font": {
+                "family": "Yu Gothic UI",
+                "weight": "Normal"
+              },
+              "text": "この左上の暗い板です。下のボタンで、この板と字を出し入れします。",
+              "fontSize": 20,
+              "color": [
+                1,
+                1,
+                1,
+                1
+              ],
+              "outlineColor": [
+                0,
+                0,
+                0,
+                1
+              ],
+              "outlineWidth": 0,
+              "horizontalAlignment": "Left",
+              "verticalAlignment": "Top",
+              "lineSpacing": 1,
+              "wrap": true,
+              "groupAlpha": 1,
+              "anchorMin": [
+                0,
+                1
+              ],
+              "anchorMax": [
+                0,
+                1
+              ],
+              "pivot": [
+                0,
+                1
+              ],
+              "anchoredPosition": [
+                28,
+                -28
+              ],
+              "sizeDelta": [
+                296,
+                72
+              ],
+              "rotation": 0,
+              "layer": 100,
+              "orderInLayer": 1
+            }
+          }
+        ]
+      },
+      {
+        "id": "9b6886d90c6bf8c7",
+        "name": "UiButton",
+        "active": true,
+        "parent": null,
+        "transform": {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "type": "Engine::UiImage",
+            "enabled": true,
+            "fields": {
+              "texture": null,
+              "color": [
+                0.20000000298023224,
+                0.44999998807907104,
+                0.8500000238418579,
+                0.8999999761581421
+              ],
+              "uvRect": [
+                0,
+                0,
+                1,
+                1
+              ],
+              "nineSliceLeft": 0,
+              "nineSliceTop": 0,
+              "nineSliceRight": 0,
+              "nineSliceBottom": 0,
+              "nineSliceBorderScale": 1,
+              "nineSliceDrawCenter": true,
+              "groupAlpha": 1,
+              "anchorMin": [
+                0.5,
+                0
+              ],
+              "anchorMax": [
+                0.5,
+                0
+              ],
+              "pivot": [
+                0.5,
+                0
+              ],
+              "anchoredPosition": [
+                0,
+                16
+              ],
+              "sizeDelta": [
+                240,
+                56
+              ],
+              "rotation": 0,
+              "layer": 100,
+              "orderInLayer": 1
+            }
+          },
+          {
+            "type": "UiToggleButton",
+            "enabled": true,
+            "fields": {
+              "target": "63f092c6bf9b2c2a",
+              "pressedColor": [
+                0.44999998807907104,
+                0.699999988079071,
+                1,
+                0.949999988079071
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "d3f157a641b88561",
+        "name": "UiButtonLabel",
+        "active": true,
+        "parent": null,
+        "transform": {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "components": [
+          {
+            "type": "Engine::UiText",
+            "enabled": true,
+            "fields": {
+              "font": {
+                "family": "Yu Gothic UI",
+                "weight": "Normal"
+              },
+              "text": "板を出し入れ",
+              "fontSize": 24,
+              "color": [
+                1,
+                1,
+                1,
+                1
+              ],
+              "outlineColor": [
+                0,
+                0,
+                0,
+                1
+              ],
+              "outlineWidth": 0,
+              "horizontalAlignment": "Center",
+              "verticalAlignment": "Middle",
+              "lineSpacing": 1,
+              "wrap": true,
+              "groupAlpha": 1,
+              "anchorMin": [
+                0.5,
+                0
+              ],
+              "anchorMax": [
+                0.5,
+                0
+              ],
+              "pivot": [
+                0.5,
+                0
+              ],
+              "anchoredPosition": [
+                0,
+                16
+              ],
+              "sizeDelta": [
+                240,
+                56
+              ],
+              "rotation": 0,
+              "layer": 100,
+              "orderInLayer": 2
+            }
+          }
+        ]
+      },
+      {
+        "id": "00000000000000b1",
+        "prefab": "Prefabs/Rock.prefab.json",
+        "name": "Rock1",
+        "active": true,
+        "parent": null,
+        "transform": {
+          "position": [
+            1.75,
+            -1.4,
+            1.15
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "scale": [
+            0.45,
+            0.22,
+            0.35
+          ]
+        },
+        "overrides": []
+      },
+      {
+        "id": "00000000000000b2",
+        "prefab": "Prefabs/Rock.prefab.json",
+        "name": "Rock2",
+        "active": true,
+        "parent": null,
+        "transform": {
+          "position": [
+            4.1,
+            -1.4,
+            1.15
+          ],
+          "rotation": [
+            0.0,
+            0.38268343,
+            0.0,
+            0.923879533490939
+          ],
+          "scale": [
+            0.35,
+            0.22,
+            0.3
+          ]
+        },
+        "overrides": []
+      },
+      {
+        "id": "00000000000000b3",
+        "prefab": "Prefabs/Rock.prefab.json",
+        "name": "Rock3",
+        "active": true,
+        "parent": null,
+        "transform": {
+          "position": [
+            4.15,
+            -1.4,
+            -0.2
+          ],
+          "rotation": [
+            0.0,
+            0.70710677,
+            0.0,
+            0.7071067923730949
+          ],
+          "scale": [
+            0.3,
+            0.22,
+            0.4
+          ]
+        },
+        "overrides": [
+          {
+            "object": "0000000000000a01",
+            "component": "Engine::MeshRenderer#0",
+            "field": "castShadows",
+            "value": false
+          }
+        ]
+      }
+    ]
+  }
+}

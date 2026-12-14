@@ -1,0 +1,238 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Game のプロジェクト（Source/Game/ と Assets のシェーダー）。Debug と Development は Game.dll（入口は Source/Game/GameEntry.cpp）、
+  Release は静的ライブラリ（1 つの exe に入れる）。Engine の口は Engine.dll の .def（Release は Engine の静的ライブラリ）から使う。
+  共通のビルド設定（C++20、/W4、/utf-8、Unicode など）と、3 つのプロジェクト（Engine・Game・DirectX12_Framework）の分け方（FrameworkProjectRole）は
+  Directory.Build.props と Directory.Build.targets にある（エンジン化の E4 ①。ADR-0009）。
+  ここには LanguageStandard、WarningLevel、SDLCheck、ConformanceMode、CharacterSet を書かない（書くとこちらが優先される）。
+-->
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Development|x64">
+      <Configuration>Development</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="Source\Game\Components\BoneSwing.h" />
+    <ClInclude Include="Source\Game\Components\ComputeSelfCheck.h" />
+    <ClInclude Include="Source\Game\Components\DissolveSample.h" />
+    <ClInclude Include="Source\Game\Components\HeatGridSample.h" />
+    <ClInclude Include="Source\Game\Components\HopSequence.h" />
+    <ClInclude Include="Source\Game\Components\ManyLightsSample.h" />
+    <ClInclude Include="Source\Game\Components\MotionSwitcher.h" />
+    <ClInclude Include="Source\Game\Components\MouseRayProbe.h" />
+    <ClInclude Include="Source\Game\Components\Spinner.h" />
+    <ClInclude Include="Source\Game\Components\TriggerIndicator.h" />
+    <ClInclude Include="Source\Game\Components\UiSpinSample.h" />
+    <ClInclude Include="Source\Game\Components\UiToggleButton.h" />
+    <ClInclude Include="Source\Game\GameActions.h" />
+    <ClInclude Include="Source\Game\GameMain.h" />
+    <ClInclude Include="Source\Game\GameVersion.h" />
+    <ClInclude Include="Source\Game\HeatDiffusion.h" />
+    <ClInclude Include="Source\Game\Photo\PhotoController.h" />
+    <ClInclude Include="Source\Game\Photo\PhotoKit.h" />
+    <ClInclude Include="Source\Game\Photo\PhotoFallingPetals.h" />
+    <ClInclude Include="Source\Game\Photo\PhotoSakuraAssets.h" />
+    <ClInclude Include="Source\Game\Photo\PhotoWaterAssets.h" />
+    <ClInclude Include="Source\Game\Photo\PhotoSurfaceTextures.h" />
+    <ClInclude Include="Source\Game\Photo\PhotoScene.h" />
+    <ClInclude Include="Source\Game\Photo\PhotoSceneCatalog.h" />
+    <ClInclude Include="Source\Game\Scenes\Tests\InputRebindTester.h" />
+    <ClInclude Include="Source\Game\Scenes\Tests\InputRebindTestScene.h" />
+    <ClInclude Include="Source\Game\Scenes\Tests\MaterialEditTestScene.h" />
+    <ClInclude Include="Source\Game\Scenes\Tests\ObjectCreateTestScene.h" />
+    <ClInclude Include="Source\Game\Scenes\Tests\TestSceneCatalog.h" />
+    <ClInclude Include="Source\Game\Scenes\Tests\TestSceneId.h" />
+    <ClInclude Include="Source\Game\Photo\PhotoSceneId.h" />
+    <ClInclude Include="Source\Game\Scenes\Demo\DemoAoScene.h" />
+    <ClInclude Include="Source\Game\Scenes\Demo\DemoClassroomScene.h" />
+    <ClInclude Include="Source\Game\Scenes\Demo\DemoDissolveScene.h" />
+    <ClInclude Include="Source\Game\Scenes\Demo\DemoDx11Scene.h" />
+    <ClInclude Include="Source\Game\Scenes\Demo\DemoGltfScene.h" />
+    <ClInclude Include="Source\Game\Scenes\Demo\DemoHdrScene.h" />
+    <ClInclude Include="Source\Game\Scenes\Demo\DemoLoadingScene.h" />
+    <ClInclude Include="Source\Game\Scenes\Demo\DemoMsaaScene.h" />
+    <ClInclude Include="Source\Game\Scenes\Demo\DemoOutlineScene.h" />
+    <ClInclude Include="Source\Game\Scenes\Demo\DemoPathTraceReferenceScene.h" />
+    <ClInclude Include="Source\Game\Scenes\Tests\PathTraceTestScene.h" />
+    <ClInclude Include="Source\Game\Scenes\Tests\TestSceneHelp.h" />
+    <ClInclude Include="Source\Game\Scenes\Demo\DemoPbrScene.h" />
+    <ClInclude Include="Source\Game\Scenes\Demo\DemoPhysicsScene.h" />
+    <ClInclude Include="Source\Game\Scenes\Demo\DemoRayShadowScene.h" />
+    <ClInclude Include="Source\Game\Scenes\Demo\DemoRecordingScene.h" />
+    <ClInclude Include="Source\Game\Scenes\Demo\DemoSakuraScene.h" />
+    <ClInclude Include="Source\Game\Scenes\Demo\DemoLightsScene.h" />
+    <ClInclude Include="Source\Game\Scenes\Tests\PunctualShadowTestScene.h" />
+    <ClInclude Include="Source\Game\Scenes\Demo\DemoWaterScene.h" />
+    <ClInclude Include="Source\Game\Scenes\Demo\DemoLandscapeScene.h" />
+    <ClInclude Include="Source\Game\Scenes\Demo\DemoWeatherScene.h" />
+    <ClInclude Include="Source\Game\Scenes\Demo\DemoSkyScene.h" />
+    <ClInclude Include="Source\Game\Scenes\Demo\DemoWetnessScene.h" />
+    <ClInclude Include="Source\Game\Scenes\Demo\DemoFireScene.h" />
+    <ClInclude Include="Source\Game\Scenes\Demo\DemoLodScene.h" />
+    <ClInclude Include="Source\Game\Scenes\Demo\DemoOcclusionScene.h" />
+    <ClInclude Include="Source\Game\Scenes\Demo\DemoUiScene.h" />
+    <ClInclude Include="Source\Game\Scenes\Demo\DemoCharacterScene.h" />
+    <ClInclude Include="Source\Game\Scenes\Demo\DemoShowcaseScene.h" />
+    <ClInclude Include="Source\Game\SampleUi.h" />
+    <ClInclude Include="Source\Game\SceneFlow.h" />
+    <ClInclude Include="Source\Game\Scenes\DemoScene.h" />
+    <ClInclude Include="Source\Game\Scenes\Tests\InertializationTestScene.h" />
+    <ClInclude Include="Source\Game\Scenes\LoadingScene.h" />
+    <ClInclude Include="Source\Game\Scenes\TitleScene.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="Source\Game\Components\BoneSwing.cpp" />
+    <ClCompile Include="Source\Game\Components\ComputeSelfCheck.cpp" />
+    <ClCompile Include="Source\Game\Components\DissolveSample.cpp" />
+    <ClCompile Include="Source\Game\Components\HeatGridSample.cpp" />
+    <ClCompile Include="Source\Game\Components\HopSequence.cpp" />
+    <ClCompile Include="Source\Game\Components\ManyLightsSample.cpp" />
+    <ClCompile Include="Source\Game\Components\MotionSwitcher.cpp" />
+    <ClCompile Include="Source\Game\Components\MouseRayProbe.cpp" />
+    <ClCompile Include="Source\Game\Components\Spinner.cpp" />
+    <ClCompile Include="Source\Game\Components\TriggerIndicator.cpp" />
+    <ClCompile Include="Source\Game\Components\UiSpinSample.cpp" />
+    <ClCompile Include="Source\Game\Components\UiToggleButton.cpp" />
+    <ClCompile Include="Source\Game\GameEntry.cpp" />
+    <ClCompile Include="Source\Game\GameMain.cpp" />
+    <ClCompile Include="Source\Game\HeatDiffusion.cpp" />
+    <ClCompile Include="Source\Game\Photo\PhotoController.cpp" />
+    <ClCompile Include="Source\Game\Photo\PhotoKit.cpp" />
+    <ClCompile Include="Source\Game\Photo\PhotoFallingPetals.cpp" />
+    <ClCompile Include="Source\Game\Photo\PhotoSakuraAssets.cpp" />
+    <ClCompile Include="Source\Game\Photo\PhotoWaterAssets.cpp" />
+    <ClCompile Include="Source\Game\Photo\PhotoSurfaceTextures.cpp" />
+    <ClCompile Include="Source\Game\Photo\PhotoScene.cpp" />
+    <ClCompile Include="Source\Game\Photo\PhotoSceneCatalog.cpp" />
+    <ClCompile Include="Source\Game\Scenes\Tests\InputRebindTester.cpp" />
+    <ClCompile Include="Source\Game\Scenes\Tests\InputRebindTestScene.cpp" />
+    <ClCompile Include="Source\Game\Scenes\Tests\MaterialEditTestScene.cpp" />
+    <ClCompile Include="Source\Game\Scenes\Tests\ObjectCreateTestScene.cpp" />
+    <ClCompile Include="Source\Game\Scenes\Tests\TestSceneCatalog.cpp" />
+    <ClCompile Include="Source\Game\Scenes\Demo\DemoAoScene.cpp" />
+    <ClCompile Include="Source\Game\Scenes\Demo\DemoClassroomScene.cpp" />
+    <ClCompile Include="Source\Game\Scenes\Demo\DemoDissolveScene.cpp" />
+    <ClCompile Include="Source\Game\Scenes\Demo\DemoDx11Scene.cpp" />
+    <ClCompile Include="Source\Game\Scenes\Demo\DemoGltfScene.cpp" />
+    <ClCompile Include="Source\Game\Scenes\Demo\DemoHdrScene.cpp" />
+    <ClCompile Include="Source\Game\Scenes\Demo\DemoLoadingScene.cpp" />
+    <ClCompile Include="Source\Game\Scenes\Demo\DemoMsaaScene.cpp" />
+    <ClCompile Include="Source\Game\Scenes\Demo\DemoOutlineScene.cpp" />
+    <ClCompile Include="Source\Game\Scenes\Demo\DemoPathTraceReferenceScene.cpp" />
+    <ClCompile Include="Source\Game\Scenes\Tests\PathTraceTestScene.cpp" />
+    <ClCompile Include="Source\Game\Scenes\Tests\TestSceneHelp.cpp" />
+    <ClCompile Include="Source\Game\Scenes\Demo\DemoPbrScene.cpp" />
+    <ClCompile Include="Source\Game\Scenes\Demo\DemoPhysicsScene.cpp" />
+    <ClCompile Include="Source\Game\Scenes\Demo\DemoRayShadowScene.cpp" />
+    <ClCompile Include="Source\Game\Scenes\Demo\DemoRecordingScene.cpp" />
+    <ClCompile Include="Source\Game\Scenes\Demo\DemoSakuraScene.cpp" />
+    <ClCompile Include="Source\Game\Scenes\Demo\DemoLightsScene.cpp" />
+    <ClCompile Include="Source\Game\Scenes\Tests\PunctualShadowTestScene.cpp" />
+    <ClCompile Include="Source\Game\Scenes\Demo\DemoWaterScene.cpp" />
+    <ClCompile Include="Source\Game\Scenes\Demo\DemoLandscapeScene.cpp" />
+    <ClCompile Include="Source\Game\Scenes\Demo\DemoWeatherScene.cpp" />
+    <ClCompile Include="Source\Game\Scenes\Demo\DemoSkyScene.cpp" />
+    <ClCompile Include="Source\Game\Scenes\Demo\DemoWetnessScene.cpp" />
+    <ClCompile Include="Source\Game\Scenes\Demo\DemoFireScene.cpp" />
+    <ClCompile Include="Source\Game\Scenes\Demo\DemoLodScene.cpp" />
+    <ClCompile Include="Source\Game\Scenes\Demo\DemoOcclusionScene.cpp" />
+    <ClCompile Include="Source\Game\Scenes\Demo\DemoUiScene.cpp" />
+    <ClCompile Include="Source\Game\Scenes\Demo\DemoCharacterScene.cpp" />
+    <ClCompile Include="Source\Game\Scenes\Demo\DemoShowcaseScene.cpp" />
+    <ClCompile Include="Source\Game\SampleUi.cpp" />
+    <ClCompile Include="Source\Game\SceneFlow.cpp" />
+    <ClCompile Include="Source\Game\Scenes\DemoScene.cpp" />
+    <ClCompile Include="Source\Game\Scenes\Tests\InertializationTestScene.cpp" />
+    <ClCompile Include="Source\Game\Scenes\LoadingScene.cpp" />
+    <ClCompile Include="Source\Game\Scenes\TitleScene.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <CustomBuild Include="Assets\Shaders\ComputeSelfCheckRawCS.hlsl" />
+    <CustomBuild Include="Assets\Shaders\DissolvePS.hlsl" />
+    <CustomBuild Include="Assets\Shaders\DissolveRtShadowPS.hlsl" />
+    <CustomBuild Include="Assets\Shaders\HeatDiffusionCS.hlsl" />
+    <CustomBuild Include="Assets\Shaders\HeatGridPS.hlsl" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="Assets\Shaders\Dissolve.hlsli" />
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <VCProjectVersion>18.0</VCProjectVersion>
+    <ProjectGuid>{8D4B2F61-7C3A-4E95-B1D8-6A0F2E5C9B74}</ProjectGuid>
+    <RootNamespace>Game</RootNamespace>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+    <FrameworkProjectRole>Game</FrameworkProjectRole>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
+    <ConfigurationType>DynamicLibrary</ConfigurationType>
+    <UseDebugLibraries>true</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+  </PropertyGroup>
+  <!-- Development: 最適化ありで、エディター（ENGINE_DEBUG_TOOLS）とアサートを使う構成（エンジン化の E0 ③）。リンクを速くするため、全体の最適化（LTCG）はしない。
+       ランタイムは /MD（配らない構成。Directory.Build.props は Release だけを /MT にする）。定義と D3D12 のデバッグレイヤーは Directory.Build.props -->
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Development|x64'" Label="Configuration">
+    <ConfigurationType>DynamicLibrary</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <WholeProgramOptimization>false</WholeProgramOptimization>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
+    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <WholeProgramOptimization>true</WholeProgramOptimization>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <PreprocessorDefinitions>_WINDOWS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <Link>
+      <SubSystem>Windows</SubSystem>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)'=='Debug'">
+    <ClCompile>
+      <PreprocessorDefinitions>_DEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)'=='Development'">
+    <ClCompile>
+      <FunctionLevelLinking>true</FunctionLevelLinking>
+      <IntrinsicFunctions>true</IntrinsicFunctions>
+      <PreprocessorDefinitions>NDEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <Link>
+      <EnableCOMDATFolding>true</EnableCOMDATFolding>
+      <OptimizeReferences>true</OptimizeReferences>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)'=='Release'">
+    <ClCompile>
+      <FunctionLevelLinking>true</FunctionLevelLinking>
+      <IntrinsicFunctions>true</IntrinsicFunctions>
+      <PreprocessorDefinitions>NDEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <Link>
+      <EnableCOMDATFolding>true</EnableCOMDATFolding>
+      <OptimizeReferences>true</OptimizeReferences>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ProjectReference Include="Engine.vcxproj">
+      <Project>{3C1E7A52-9B4D-4F6E-8A21-5D7C0B9E4F13}</Project>
+    </ProjectReference>
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+</Project>

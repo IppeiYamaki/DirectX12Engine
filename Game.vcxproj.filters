@@ -1,0 +1,457 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <Filter Include="Assets">
+      <UniqueIdentifier>{3f6c0a52-8b1e-5d47-9a63-2c7d1e4f8b90}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Assets\Shaders">
+      <UniqueIdentifier>{a1d2e3f4-5b6c-5d7e-8f90-1a2b3c4d5e6f}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source">
+      <UniqueIdentifier>{b5d27b80-124b-5ce5-9956-e8a926cb3af2}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source\Game">
+      <UniqueIdentifier>{956498cb-45f5-5b3e-b7be-5100b1a0d7cc}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source\Game\Components">
+      <UniqueIdentifier>{1cd43e87-2fd1-584e-b131-ef3e34fa8a10}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source\Game\Photo">
+      <UniqueIdentifier>{cbb89b05-bf4a-591f-b689-cd035b7f5935}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source\Game\Scenes\Tests">
+      <UniqueIdentifier>{869862df-a43e-4f89-8ed0-e18e70efcf08}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source\Game\Scenes\Demo">
+      <UniqueIdentifier>{50e5b6f0-6a54-572e-a5bf-ea90cc8339fc}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source\Game\Scenes\Tests">
+      <UniqueIdentifier>{87bfb949-6958-43a8-a553-e6ca0ff86c41}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source\Game\Scenes">
+      <UniqueIdentifier>{2d18888a-e407-5f68-842e-d1d4e92f2e52}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source\Game\Scenes\Tests">
+      <UniqueIdentifier>{90237220-04d6-501e-a007-8e495ca5cc78}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="Source\Game\Components\BoneSwing.cpp">
+      <Filter>Source\Game\Components</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Components\ComputeSelfCheck.cpp">
+      <Filter>Source\Game\Components</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Components\DissolveSample.cpp">
+      <Filter>Source\Game\Components</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Components\HeatGridSample.cpp">
+      <Filter>Source\Game\Components</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Components\HopSequence.cpp">
+      <Filter>Source\Game\Components</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Components\ManyLightsSample.cpp">
+      <Filter>Source\Game\Components</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Components\MotionSwitcher.cpp">
+      <Filter>Source\Game\Components</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Components\MouseRayProbe.cpp">
+      <Filter>Source\Game\Components</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Components\Spinner.cpp">
+      <Filter>Source\Game\Components</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Components\TriggerIndicator.cpp">
+      <Filter>Source\Game\Components</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Components\UiSpinSample.cpp">
+      <Filter>Source\Game\Components</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Components\UiToggleButton.cpp">
+      <Filter>Source\Game\Components</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\GameEntry.cpp">
+      <Filter>Source\Game</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\GameMain.cpp">
+      <Filter>Source\Game</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\HeatDiffusion.cpp">
+      <Filter>Source\Game</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Photo\PhotoController.cpp">
+      <Filter>Source\Game\Photo</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Photo\PhotoKit.cpp">
+      <Filter>Source\Game\Photo</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Photo\PhotoFallingPetals.cpp">
+      <Filter>Source\Game\Photo</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Photo\PhotoSurfaceTextures.cpp">
+      <Filter>Source\Game\Photo</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Photo\PhotoSakuraAssets.cpp">
+      <Filter>Source\Game\Photo</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Photo\PhotoWaterAssets.cpp">
+      <Filter>Source\Game\Photo</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Photo\PhotoScene.cpp">
+      <Filter>Source\Game\Photo</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Photo\PhotoSceneCatalog.cpp">
+      <Filter>Source\Game\Photo</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Scenes\Tests\InputRebindTester.cpp">
+      <Filter>Source\Game\Scenes\Tests</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Scenes\Tests\InputRebindTestScene.cpp">
+      <Filter>Source\Game\Scenes\Tests</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Scenes\Tests\MaterialEditTestScene.cpp">
+      <Filter>Source\Game\Scenes\Tests</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Scenes\Tests\ObjectCreateTestScene.cpp">
+      <Filter>Source\Game\Scenes\Tests</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Scenes\Tests\TestSceneCatalog.cpp">
+      <Filter>Source\Game\Scenes\Tests</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Scenes\Demo\DemoAoScene.cpp">
+      <Filter>Source\Game\Scenes\Demo</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Scenes\Demo\DemoClassroomScene.cpp">
+      <Filter>Source\Game\Scenes\Demo</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Scenes\Demo\DemoDissolveScene.cpp">
+      <Filter>Source\Game\Scenes\Demo</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Scenes\Demo\DemoDx11Scene.cpp">
+      <Filter>Source\Game\Scenes\Demo</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Scenes\Demo\DemoGltfScene.cpp">
+      <Filter>Source\Game\Scenes\Demo</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Scenes\Demo\DemoHdrScene.cpp">
+      <Filter>Source\Game\Scenes\Demo</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Scenes\Demo\DemoLoadingScene.cpp">
+      <Filter>Source\Game\Scenes\Demo</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Scenes\Demo\DemoMsaaScene.cpp">
+      <Filter>Source\Game\Scenes\Demo</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Scenes\Demo\DemoOutlineScene.cpp">
+      <Filter>Source\Game\Scenes\Demo</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Scenes\Tests\PathTraceTestScene.cpp">
+      <Filter>Source\Game\Scenes\Tests</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Scenes\Tests\TestSceneHelp.cpp">
+      <Filter>Source\Game\Scenes\Tests</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Scenes\Demo\DemoPathTraceReferenceScene.cpp">
+      <Filter>Source\Game\Scenes\Demo</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Scenes\Demo\DemoPbrScene.cpp">
+      <Filter>Source\Game\Scenes\Demo</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Scenes\Demo\DemoPhysicsScene.cpp">
+      <Filter>Source\Game\Scenes\Demo</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Scenes\Demo\DemoRayShadowScene.cpp">
+      <Filter>Source\Game\Scenes\Demo</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Scenes\Demo\DemoRecordingScene.cpp">
+      <Filter>Source\Game\Scenes\Demo</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Scenes\Demo\DemoSakuraScene.cpp">
+      <Filter>Source\Game\Scenes\Demo</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Scenes\Tests\PunctualShadowTestScene.cpp">
+      <Filter>Source\Game\Scenes\Tests</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Scenes\Demo\DemoLightsScene.cpp">
+      <Filter>Source\Game\Scenes\Demo</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Scenes\Demo\DemoWaterScene.cpp">
+      <Filter>Source\Game\Scenes\Demo</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Scenes\Demo\DemoLandscapeScene.cpp">
+      <Filter>Source\Game\Scenes\Demo</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Scenes\Demo\DemoWeatherScene.cpp">
+      <Filter>Source\Game\Scenes\Demo</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Scenes\Demo\DemoSkyScene.cpp">
+      <Filter>Source\Game\Scenes\Demo</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Scenes\Demo\DemoWetnessScene.cpp">
+      <Filter>Source\Game\Scenes\Demo</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Scenes\Demo\DemoFireScene.cpp">
+      <Filter>Source\Game\Scenes\Demo</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Scenes\Demo\DemoLodScene.cpp">
+      <Filter>Source\Game\Scenes\Demo</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Scenes\Demo\DemoOcclusionScene.cpp">
+      <Filter>Source\Game\Scenes\Demo</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Scenes\Demo\DemoUiScene.cpp">
+      <Filter>Source\Game\Scenes\Demo</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Scenes\Demo\DemoCharacterScene.cpp">
+      <Filter>Source\Game\Scenes\Demo</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Scenes\Demo\DemoShowcaseScene.cpp">
+      <Filter>Source\Game\Scenes\Demo</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\SampleUi.cpp">
+      <Filter>Source\Game</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\SceneFlow.cpp">
+      <Filter>Source\Game</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Scenes\DemoScene.cpp">
+      <Filter>Source\Game\Scenes</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Scenes\Tests\InertializationTestScene.cpp">
+      <Filter>Source\Game\Scenes\Tests</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Scenes\LoadingScene.cpp">
+      <Filter>Source\Game\Scenes</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Scenes\TitleScene.cpp">
+      <Filter>Source\Game\Scenes</Filter>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="Source\Game\Photo\PhotoController.h">
+      <Filter>Source\Game\Photo</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Photo\PhotoKit.h">
+      <Filter>Source\Game\Photo</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Photo\PhotoFallingPetals.h">
+      <Filter>Source\Game\Photo</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Photo\PhotoSurfaceTextures.h">
+      <Filter>Source\Game\Photo</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Photo\PhotoSakuraAssets.h">
+      <Filter>Source\Game\Photo</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Photo\PhotoWaterAssets.h">
+      <Filter>Source\Game\Photo</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Photo\PhotoScene.h">
+      <Filter>Source\Game\Photo</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Photo\PhotoSceneCatalog.h">
+      <Filter>Source\Game\Photo</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Scenes\Tests\InputRebindTester.h">
+      <Filter>Source\Game\Scenes\Tests</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Scenes\Tests\InputRebindTestScene.h">
+      <Filter>Source\Game\Scenes\Tests</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Scenes\Tests\MaterialEditTestScene.h">
+      <Filter>Source\Game\Scenes\Tests</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Scenes\Tests\ObjectCreateTestScene.h">
+      <Filter>Source\Game\Scenes\Tests</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Scenes\Tests\TestSceneCatalog.h">
+      <Filter>Source\Game\Scenes\Tests</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Scenes\Tests\TestSceneId.h">
+      <Filter>Source\Game\Scenes\Tests</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Photo\PhotoSceneId.h">
+      <Filter>Source\Game\Photo</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Scenes\Demo\DemoAoScene.h">
+      <Filter>Source\Game\Scenes\Demo</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Scenes\Demo\DemoClassroomScene.h">
+      <Filter>Source\Game\Scenes\Demo</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Scenes\Demo\DemoDissolveScene.h">
+      <Filter>Source\Game\Scenes\Demo</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Scenes\Demo\DemoDx11Scene.h">
+      <Filter>Source\Game\Scenes\Demo</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Scenes\Demo\DemoGltfScene.h">
+      <Filter>Source\Game\Scenes\Demo</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Scenes\Demo\DemoHdrScene.h">
+      <Filter>Source\Game\Scenes\Demo</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Scenes\Demo\DemoLoadingScene.h">
+      <Filter>Source\Game\Scenes\Demo</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Scenes\Demo\DemoMsaaScene.h">
+      <Filter>Source\Game\Scenes\Demo</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Scenes\Demo\DemoOutlineScene.h">
+      <Filter>Source\Game\Scenes\Demo</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Scenes\Tests\PathTraceTestScene.h">
+      <Filter>Source\Game\Scenes\Tests</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Scenes\Tests\TestSceneHelp.h">
+      <Filter>Source\Game\Scenes\Tests</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Scenes\Demo\DemoPathTraceReferenceScene.h">
+      <Filter>Source\Game\Scenes\Demo</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Scenes\Demo\DemoPbrScene.h">
+      <Filter>Source\Game\Scenes\Demo</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Scenes\Demo\DemoPhysicsScene.h">
+      <Filter>Source\Game\Scenes\Demo</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Scenes\Demo\DemoRayShadowScene.h">
+      <Filter>Source\Game\Scenes\Demo</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Scenes\Demo\DemoRecordingScene.h">
+      <Filter>Source\Game\Scenes\Demo</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Scenes\Demo\DemoSakuraScene.h">
+      <Filter>Source\Game\Scenes\Demo</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Scenes\Tests\PunctualShadowTestScene.h">
+      <Filter>Source\Game\Scenes\Tests</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Scenes\Demo\DemoLightsScene.h">
+      <Filter>Source\Game\Scenes\Demo</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Scenes\Demo\DemoWaterScene.h">
+      <Filter>Source\Game\Scenes\Demo</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Scenes\Demo\DemoLandscapeScene.h">
+      <Filter>Source\Game\Scenes\Demo</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Scenes\Demo\DemoWeatherScene.h">
+      <Filter>Source\Game\Scenes\Demo</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Scenes\Demo\DemoSkyScene.h">
+      <Filter>Source\Game\Scenes\Demo</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Scenes\Demo\DemoWetnessScene.h">
+      <Filter>Source\Game\Scenes\Demo</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Scenes\Demo\DemoFireScene.h">
+      <Filter>Source\Game\Scenes\Demo</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Scenes\Demo\DemoLodScene.h">
+      <Filter>Source\Game\Scenes\Demo</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Scenes\Demo\DemoOcclusionScene.h">
+      <Filter>Source\Game\Scenes\Demo</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Scenes\Demo\DemoUiScene.h">
+      <Filter>Source\Game\Scenes\Demo</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Scenes\Demo\DemoCharacterScene.h">
+      <Filter>Source\Game\Scenes\Demo</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Scenes\Demo\DemoShowcaseScene.h">
+      <Filter>Source\Game\Scenes\Demo</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Components\BoneSwing.h">
+      <Filter>Source\Game\Components</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Components\ComputeSelfCheck.h">
+      <Filter>Source\Game\Components</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Components\DissolveSample.h">
+      <Filter>Source\Game\Components</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Components\HeatGridSample.h">
+      <Filter>Source\Game\Components</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Components\HopSequence.h">
+      <Filter>Source\Game\Components</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Components\ManyLightsSample.h">
+      <Filter>Source\Game\Components</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Components\MotionSwitcher.h">
+      <Filter>Source\Game\Components</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Components\MouseRayProbe.h">
+      <Filter>Source\Game\Components</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Components\Spinner.h">
+      <Filter>Source\Game\Components</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Components\TriggerIndicator.h">
+      <Filter>Source\Game\Components</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Components\UiSpinSample.h">
+      <Filter>Source\Game\Components</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Components\UiToggleButton.h">
+      <Filter>Source\Game\Components</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\GameActions.h">
+      <Filter>Source\Game</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\GameMain.h">
+      <Filter>Source\Game</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\GameVersion.h">
+      <Filter>Source\Game</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\HeatDiffusion.h">
+      <Filter>Source\Game</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\SampleUi.h">
+      <Filter>Source\Game</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\SceneFlow.h">
+      <Filter>Source\Game</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Scenes\DemoScene.h">
+      <Filter>Source\Game\Scenes</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Scenes\Tests\InertializationTestScene.h">
+      <Filter>Source\Game\Scenes\Tests</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Scenes\LoadingScene.h">
+      <Filter>Source\Game\Scenes</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Scenes\TitleScene.h">
+      <Filter>Source\Game\Scenes</Filter>
+    </ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <CustomBuild Include="Assets\Shaders\ComputeSelfCheckRawCS.hlsl">
+      <Filter>Assets\Shaders</Filter>
+    </CustomBuild>
+    <CustomBuild Include="Assets\Shaders\DissolvePS.hlsl">
+      <Filter>Assets\Shaders</Filter>
+    </CustomBuild>
+    <CustomBuild Include="Assets\Shaders\DissolveRtShadowPS.hlsl">
+      <Filter>Assets\Shaders</Filter>
+    </CustomBuild>
+    <CustomBuild Include="Assets\Shaders\HeatDiffusionCS.hlsl">
+      <Filter>Assets\Shaders</Filter>
+    </CustomBuild>
+    <CustomBuild Include="Assets\Shaders\HeatGridPS.hlsl">
+      <Filter>Assets\Shaders</Filter>
+    </CustomBuild>
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="Assets\Shaders\Dissolve.hlsli">
+      <Filter>Assets\Shaders</Filter>
+    </None>
+  </ItemGroup>
+</Project>

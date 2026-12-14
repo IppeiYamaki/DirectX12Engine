@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  素材の道具 MeshReduce（重いモデルの GLB を軽くするコンソールの exe）。FW12 の本体のソリューションには入れず、MeshReduce.sln だけでビルドする。
+  共通のビルド設定（C++20、/W4、/utf-8、Unicode など）は、ルートの Directory.Build.props を、このフォルダの Directory.Build.props から読む。
+  ここには LanguageStandard、WarningLevel、SDLCheck、ConformanceMode、CharacterSet を書かない（書くとこちらが優先される）。
+  Engine の部品（JSON、Base64、文字の変換、ファイルの読み書き、WIC の画像の読み、形の簡略化 MeshSimplifier）は、ルートの Source/ の .cpp を相対パスでそのまま入れる
+  （D3D12 には触れない。ImageLoader.cpp は d3d12.h の定数（テクスチャの 1 辺の上限）を読むだけ）。
+  Engine/Utility/Logger.cpp は入れず、Source/MeshReduceLog.cpp（ログの行をコンソールに出す版）で置き換える。
+-->
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="Source\GlbDocument.cpp" />
+    <ClCompile Include="Source\GlbFlatten.cpp" />
+    <ClCompile Include="Source\MeshReduceJobs.cpp" />
+    <ClCompile Include="Source\MeshReduceLog.cpp" />
+    <ClCompile Include="Source\MeshReduceMain.cpp" />
+    <ClCompile Include="Source\MeshReducePipeline.cpp" />
+    <ClCompile Include="Source\PreviewRender.cpp" />
+    <ClCompile Include="Source\ReduceReport.cpp" />
+    <ClCompile Include="Source\TextureAtlas.cpp" />
+    <ClCompile Include="Source\TextureDilate.cpp" />
+    <ClCompile Include="Source\TextureShrinker.cpp" />
+    <ClCompile Include="..\..\Source\Engine\Graphics\MeshOptimizer.cpp" />
+    <ClCompile Include="..\..\Source\Engine\Graphics\MeshSimplifier.cpp" />
+    <ClCompile Include="..\..\Source\Engine\Graphics\Resources\ImageLoader.cpp" />
+    <ClCompile Include="..\..\Source\Engine\Platform\ComApartment.cpp" />
+    <ClCompile Include="..\..\Source\Engine\Utility\Base64.cpp" />
+    <ClCompile Include="..\..\Source\Engine\Utility\FileRead.cpp" />
+    <ClCompile Include="..\..\Source\Engine\Utility\FileWrite.cpp" />
+    <ClCompile Include="..\..\Source\Engine\Utility\Json.cpp" />
+    <ClCompile Include="..\..\Source\Engine\Utility\StringConvert.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="Source\GlbDocument.h" />
+    <ClInclude Include="Source\GlbFlatten.h" />
+    <ClInclude Include="Source\MeshReduceJobs.h" />
+    <ClInclude Include="Source\MeshReducePipeline.h" />
+    <ClInclude Include="Source\MeshReduceSettings.h" />
+    <ClInclude Include="Source\PreviewRender.h" />
+    <ClInclude Include="Source\ReduceReport.h" />
+    <ClInclude Include="Source\TextureAtlas.h" />
+    <ClInclude Include="Source\TextureDilate.h" />
+    <ClInclude Include="Source\TextureShrinker.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="README.md" />
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <VCProjectVersion>18.0</VCProjectVersion>
+    <ProjectGuid>{6ED96C6D-3421-47A1-9D51-C10B541065A8}</ProjectGuid>
+    <RootNamespace>MeshReduce</RootNamespace>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <UseDebugLibraries>true</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <WholeProgramOptimization>true</WholeProgramOptimization>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <!-- Engine の数学の型（Vector2、Vector3 など。簡略化の頂点の型が使う）。本体の .vcxproj と同じ共有の項目 -->
+  <ImportGroup Label="Shared">
+    <Import Project="..\..\External\Hub\Engine\Math\Math.vcxitems" Label="Shared" />
+  </ImportGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <PreprocessorDefinitions>_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <!-- 道具のヘッダは Source/ を起点にする（Engine のヘッダは、ルートの Directory.Build.props の起点（ルートの Source/）から） -->
+      <AdditionalIncludeDirectories>$(MSBuildProjectDirectory)\Source;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <Link>
+      <SubSystem>Console</SubSystem>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)'=='Debug'">
+    <ClCompile>
+      <PreprocessorDefinitions>_DEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)'=='Release'">
+    <ClCompile>
+      <FunctionLevelLinking>true</FunctionLevelLinking>
+      <IntrinsicFunctions>true</IntrinsicFunctions>
+      <PreprocessorDefinitions>NDEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <Link>
+      <EnableCOMDATFolding>true</EnableCOMDATFolding>
+      <OptimizeReferences>true</OptimizeReferences>
+    </Link>
+  </ItemDefinitionGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+</Project>

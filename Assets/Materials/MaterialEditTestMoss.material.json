@@ -1,0 +1,117 @@
+{
+  "format": "fw12_material",
+  "version": 1,
+  "data": {
+    "shader": {
+      "standard": "Pbr"
+    },
+    "baseColor": [
+      0.30000001192092896,
+      0.550000011920929,
+      0.25,
+      1
+    ],
+    "baseColorTexture": null,
+    "doubleSided": false,
+    "alphaMode": "Opaque",
+    "alphaCutoff": 0.5,
+    "unlit": false,
+    "toonTexture": null,
+    "sphereTexture": null,
+    "sphereMode": "None",
+    "outline": false,
+    "outlineColor": [
+      0,
+      0,
+      0,
+      1
+    ],
+    "outlineSize": 1,
+    "outlineAveragedNormals": true,
+    "outlineTechnique": "VertexShader",
+    "emissionStrength": 0,
+    "emissionMask": "None",
+    "specular": false,
+    "specularColor": [
+      1,
+      1,
+      1
+    ],
+    "specularPower": 30,
+    "specularSoftness": 0,
+    "rim": false,
+    "rimColor": [
+      1,
+      1,
+      1
+    ],
+    "rimPower": 3,
+    "rimSoftness": 0.5,
+    "metallic": 0,
+    "roughness": 0.6000000238418579,
+    "normalTexture": null,
+    "normalScale": 1,
+    "metallicRoughnessTexture": null,
+    "occlusionTexture": null,
+    "occlusionStrength": 1,
+    "emissiveColor": [
+      1,
+      1,
+      1
+    ],
+    "emissiveTexture": null,
+    "shadeColor": [
+      0.9700000286102295,
+      0.8100000023841858,
+      0.8600000143051147
+    ],
+    "shadeShift": 0,
+    "shadeToony": 0.8999999761581421,
+    "indirectLightIntensity": 0.10000000149011612,
+    "outlineLightingMix": 0,
+    "triplanarTileSize": 0,
+    "mossAmount": 0,
+    "mossColor": [
+      0.23999999463558197,
+      0.33000001311302185,
+      0.11999999731779099
+    ],
+    "mossRoughness": 0.8500000238418579,
+    "mossUpStart": 0.550000011920929,
+    "mossUpFull": 0.8500000238418579,
+    "mossNoiseScale": 0.800000011920929,
+    "mossNoiseStrength": 0.6000000238418579,
+    "mossTexture": null,
+    "wetBelow": false,
+    "wetBelowHeight": 0,
+    "wetFade": 0.30000001192092896,
+    "wetPorosity": 1,
+    "wetRoughness": 0.30000001192092896,
+    "wetPuddle": 0.5,
+    "wetStreak": 1,
+    "custom0": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "custom1": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "custom2": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "custom3": [
+      0,
+      0,
+      0,
+      0
+    ]
+  }
+}

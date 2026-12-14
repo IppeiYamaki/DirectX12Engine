@@ -1,0 +1,66 @@
+{
+  "format": "fw12_prefab",
+  "version": 1,
+  "data": {
+    "materials": [
+      {
+        "id": "#m1",
+        "fields": {
+          "shader": {
+            "standard": "Pbr"
+          },
+          "baseColor": [
+            0.82,
+            0.8,
+            0.76,
+            1.0
+          ],
+          "baseColorTexture": "Textures/Terrain/Rock_BaseColor.png",
+          "normalTexture": "Textures/Terrain/Rock_Normal.png?data",
+          "metallic": 0.0,
+          "roughness": 0.85
+        }
+      }
+    ],
+    "objects": [
+      {
+        "id": "0000000000000a01",
+        "name": "Rock",
+        "active": true,
+        "parent": null,
+        "transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "scale": [
+            1.0,
+            0.55,
+            0.8
+          ]
+        },
+        "components": [
+          {
+            "type": "Engine::MeshRenderer",
+            "enabled": true,
+            "fields": {
+              "mesh": "builtin:sphere",
+              "materials": [
+                "#m1"
+              ],
+              "castShadows": true,
+              "receiveShadows": true
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

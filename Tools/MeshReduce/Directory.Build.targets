@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  素材の道具 MeshReduce は、FW12 のルートの Directory.Build.targets（シェーダーのコンパイル、Assets/ と DXC の DLL と Debug のアイコンを
+  実行ファイルの隣へ写す、ThirdParty の警告の設定）を読まない。道具の exe は、シェーダーも資産も使わず、ThirdParty のコードも入れないため。
+  MSBuild は、プロジェクトのフォルダから上へ探して最初に見つけた Directory.Build.targets だけを読むので、このファイルを置くとルートの物は読まれない。
+  文字セットの確かめだけは、本体と同じにする。
+-->
+<Project>
+  <!-- .vcxproj に文字セットの指定が書き込まれると Directory.Build.props の Unicode が効かなくなるので、ビルドを止めて知らせる -->
+  <Target Name="CheckMeshReduceBuildSettings" BeforeTargets="PrepareForBuild">
+    <Error Condition="'$(CharacterSet)' != 'Unicode'"
+           Text="CharacterSet が '$(CharacterSet)' になっている。MeshReduce.vcxproj から &lt;CharacterSet&gt; の行を消す（ルートの Directory.Build.props で Unicode にしている。PLT-WIN-005）。" />
+  </Target>
+</Project>

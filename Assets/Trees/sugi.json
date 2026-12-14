@@ -1,0 +1,106 @@
+{
+  "format": "tree_type",
+  "version": 1,
+  "data": {
+    "id": "sugi",
+    "name": "スギ",
+    "method": "whorl",
+    "trunk": {
+      "height": 24,
+      "radius": 0.36,
+      "lean": 1.5,
+      "bend": 0.15,
+      "bendWaves": 0.8,
+      "flare": 0.6,
+      "flareHeight": 0.8,
+      "inCrown": 0.5,
+      "stems": 1,
+      "stemSpread": 25
+    },
+    "crown": {
+      "shape": "cone",
+      "base": 0.32,
+      "radius": 3.3,
+      "lumps": 0.12,
+      "hollow": 0.3,
+      "points": 1800,
+      "influence": 2.6,
+      "kill": 0.9,
+      "step": 0.32
+    },
+    "whorl": {
+      "spacing": 0.5,
+      "count": 5,
+      "angle": 72,
+      "droop": 30,
+      "tipUp": 0.4,
+      "skip": 0.08,
+      "twist": 137.5,
+      "jitter": 10,
+      "subPerMeter": 3.5,
+      "subLength": 0.4,
+      "subAngle": 48,
+      "levels": 1
+    },
+    "branch": {
+      "gravity": 0.35,
+      "light": 0.35,
+      "leader": 0.3,
+      "wobble": 0.1,
+      "twigs": 2,
+      "twigLength": 0.5,
+      "juvenile": 1,
+      "breakage": 0,
+      "topBreak": 0
+    },
+    "thick": {
+      "pipeExp": 2.3,
+      "maxSides": 14,
+      "minSides": 4,
+      "grow": 0.9
+    },
+    "leaf": {
+      "type": "needle",
+      "size": 0.75,
+      "perNode": 2.2,
+      "tipCluster": 2,
+      "zone": 1.6,
+      "spread": 0.12,
+      "upFacing": 0.3,
+      "colorVar": 0.1,
+      "spring": "#4c6b33",
+      "summer": "#2f4b28",
+      "autumn": "#33502a",
+      "autumn2": "#33502a",
+      "winter": "#4f4a2c",
+      "evergreen": true,
+      "out": 0.08,
+      "turn": 2.15,
+      "fall": 2.55
+    },
+    "flower": {
+      "density": 0,
+      "size": 0.3,
+      "color": "#f5dfe5",
+      "bloom": 0.1,
+      "days": 0.3
+    },
+    "bark": {
+      "color": "#5e4030",
+      "colorTop": "#5e4030",
+      "topMix": 0.7
+    },
+    "wind": {
+      "trunk": 1,
+      "branch": 1,
+      "leaf": 1
+    },
+    "lod": {
+      "cut1": 0.04,
+      "cut2": 0.12,
+      "sides1": 0.6,
+      "leafKeep1": 0.5,
+      "clump": 2
+    }
+  }
+}

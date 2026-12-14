@@ -1,0 +1,43 @@
+{
+  "format": "fw12_scene",
+  "version": 1,
+  "data": {
+    "materials": [
+      { "id": "#m1", "fields": { "shader": { "standard": "Lit" }, "baseColor": [0.9, 0.45, 0.2, 1.0] } },
+      { "id": "#m2", "fields": { "shader": { "standard": "Lit" }, "baseColor": [0.35, 0.6, 0.35, 1.0] } },
+      { "id": "#m3", "fields": { "shader": { "standard": "Pbr" }, "baseColor": [0.8, 0.8, 0.85, 1.0], "metallic": 1.0, "roughness": 0.3 } }
+    ],
+    "objects": [
+      {
+        "id": "0000000000000001", "name": "MainCamera", "active": true, "parent": null,
+        "transform": { "position": [0.0, 3.0, -8.0], "rotation": [0.1305262, 0.0, 0.0, 0.9914449], "scale": [1.0, 1.0, 1.0] },
+        "components": [ { "type": "Engine::CameraComponent", "enabled": true, "fields": {} } ]
+      },
+      {
+        "id": "0000000000000002", "name": "Sun", "active": true, "parent": null,
+        "transform": { "position": [0.0, 10.0, 0.0], "rotation": [0.4226183, 0.0, 0.0, 0.9063078], "scale": [1.0, 1.0, 1.0] },
+        "components": [ { "type": "Engine::LightComponent", "enabled": true, "fields": { "type": "Directional", "intensity": 1.0 } } ]
+      },
+      {
+        "id": "0000000000000003", "name": "Floor", "active": true, "parent": null,
+        "transform": { "position": [0.0, 0.0, 0.0], "rotation": [0.0, 0.0, 0.0, 1.0], "scale": [12.0, 1.0, 12.0] },
+        "components": [ { "type": "Engine::MeshRenderer", "enabled": true, "fields": { "mesh": "builtin:plane", "materials": ["#m2"] } } ]
+      },
+      {
+        "id": "0000000000000004", "name": "BoxA", "active": true, "parent": null,
+        "transform": { "position": [-1.5, 0.5, 0.0], "rotation": [0.0, 0.0, 0.0, 1.0], "scale": [1.0, 1.0, 1.0] },
+        "components": [ { "type": "Engine::MeshRenderer", "enabled": true, "fields": { "mesh": "builtin:cube", "materials": ["#m1"] } } ]
+      },
+      {
+        "id": "0000000000000005", "name": "BoxB", "active": true, "parent": null,
+        "transform": { "position": [1.5, 0.5, 0.0], "rotation": [0.0, 0.3826834, 0.0, 0.9238795], "scale": [1.0, 1.0, 1.0] },
+        "components": [ { "type": "Engine::MeshRenderer", "enabled": true, "fields": { "mesh": "builtin:cube", "materials": ["#m1"] } } ]
+      },
+      {
+        "id": "0000000000000006", "name": "Ball", "active": true, "parent": null,
+        "transform": { "position": [0.0, 0.75, 2.0], "rotation": [0.0, 0.0, 0.0, 1.0], "scale": [1.5, 1.5, 1.5] },
+        "components": [ { "type": "Engine::MeshRenderer", "enabled": true, "fields": { "mesh": "builtin:sphere", "materials": ["#m3"] } } ]
+      }
+    ]
+  }
+}

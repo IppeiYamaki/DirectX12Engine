@@ -1,0 +1,106 @@
+{
+  "format": "tree_type",
+  "version": 1,
+  "data": {
+    "id": "kareki",
+    "name": "枯れ木",
+    "method": "colonize",
+    "trunk": {
+      "height": 12,
+      "radius": 0.3,
+      "lean": 6,
+      "bend": 0.5,
+      "bendWaves": 1.2,
+      "flare": 0.5,
+      "flareHeight": 0.6,
+      "inCrown": 0.55,
+      "stems": 1,
+      "stemSpread": 25
+    },
+    "crown": {
+      "shape": "ellipsoid",
+      "base": 0.4,
+      "radius": 4,
+      "lumps": 0.35,
+      "hollow": 0.3,
+      "points": 650,
+      "influence": 3.2,
+      "kill": 1.2,
+      "step": 0.5
+    },
+    "whorl": {
+      "spacing": 0.6,
+      "count": 5,
+      "angle": 70,
+      "droop": 25,
+      "tipUp": 0.3,
+      "skip": 0.1,
+      "twist": 137.5,
+      "jitter": 8,
+      "subPerMeter": 3,
+      "subLength": 0.35,
+      "subAngle": 50,
+      "levels": 1
+    },
+    "branch": {
+      "gravity": 0.05,
+      "light": 0.3,
+      "leader": 0.3,
+      "wobble": 0.25,
+      "twigs": 0,
+      "twigLength": 0.5,
+      "juvenile": 0,
+      "breakage": 0.45,
+      "topBreak": 0.25
+    },
+    "thick": {
+      "pipeExp": 2.3,
+      "maxSides": 14,
+      "minSides": 4,
+      "grow": 0.9
+    },
+    "leaf": {
+      "type": "none",
+      "size": 0.5,
+      "perNode": 0,
+      "tipCluster": 0,
+      "zone": 1.6,
+      "spread": 0.25,
+      "upFacing": 0.35,
+      "colorVar": 0.12,
+      "spring": "#a8c95e",
+      "summer": "#4c7a2c",
+      "autumn": "#c98f2e",
+      "autumn2": "#a8472b",
+      "winter": "#445c33",
+      "evergreen": false,
+      "out": 0.08,
+      "turn": 2.15,
+      "fall": 2.55
+    },
+    "flower": {
+      "density": 0,
+      "size": 0.3,
+      "color": "#f5dfe5",
+      "bloom": 0.1,
+      "days": 0.3
+    },
+    "bark": {
+      "color": "#615c56",
+      "colorTop": "#6d6862",
+      "topMix": 0.6
+    },
+    "wind": {
+      "trunk": 1,
+      "branch": 1,
+      "leaf": 1
+    },
+    "lod": {
+      "cut1": 0.06,
+      "cut2": 0.18,
+      "sides1": 0.6,
+      "leafKeep1": 0.5,
+      "clump": 2
+    }
+  }
+}

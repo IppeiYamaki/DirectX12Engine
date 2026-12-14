@@ -1,0 +1,22 @@
+# DirectX12_Framework の .gitignore
+# github/gitignore の VisualStudio 用を丸ごと使わず、必要な行だけを書く（CMN-GIT-003）。
+# 追加・変更したら `git status --ignored` で、意図しない除外がないか確かめる。
+
+# Visual Studio のユーザー設定とキャッシュ
+.vs/
+*.user
+*.suo
+*.VC.db
+*.VC.opendb
+*.ipch
+*.aps
+
+# ビルドの出力（Directory.Build.props で Build/ に集める）
+/Build/
+
+# 個人の設定（CMN-GIT-004）
+*.local.*
+
+# 再配布できない外の素材（FW12-AST-001）。README.md だけを追跡する（フォルダごと除外すると README.md を戻せない）
+/Assets/Private/*
+!/Assets/Private/README.md

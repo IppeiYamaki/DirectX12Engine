@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  素材の道具 MeshReduce のビルド設定。FW12 のルートの Directory.Build.props（C++20・準拠モード・SDL、/W4 と CI の /WX、/utf-8、Unicode、NOMINMAX、
+  Source/ を include の起点にする、MultiToolTask、Release の /MT、Debug の ENGINE_DEBUG_TOOLS）を、そのまま読む。
+  MSBuild は、プロジェクトのフォルダから上へ探して最初に見つけた Directory.Build.props だけを読む（その上の物は読まない）ので、ここでルートの物を読む。
+  出力のフォルダ（OutDir）だけを本体と分ける。本体の Build/x64/<構成>/ に道具の exe を出すと、配る台本（Tools/Package）が集める exe が 2 つになるため。
+  中間のフォルダ（IntDir）は、ルートの物がプロジェクトの名前で分けている（Build/Intermediate/MeshReduce/）ので、そのまま。
+-->
+<Project>
+  <Import Project="$(MSBuildThisFileDirectory)..\..\Directory.Build.props" />
+
+  <PropertyGroup>
+    <OutDir>$(MSBuildThisFileDirectory)..\..\Build\Tools\$(MSBuildProjectName)\$(Platform)\$(Configuration)\</OutDir>
+  </PropertyGroup>
+</Project>
