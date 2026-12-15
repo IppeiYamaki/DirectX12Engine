@@ -31,6 +31,9 @@ namespace Engine {
         RenderLayer m_layer = RenderLayer::Default;
         std::uint16_t m_orderInLayer = 0;
         std::uint8_t m_hierarchyDepth = 0; ///< UI の親の数（9e4b。255 で止める。同じ層と層の中の順なら、親の後に子を描く）
+        /// 窓の解像度で描くか（L-2b。UiImage / UiText の欄「窓の解像度で描く」）。固定の出力の間は、SpritePass が固定の出力には描かず、窓へ引き伸ばした後に
+        /// 窓の中の絵の矩形へ角を写して描く。印の付いた物は、並べ替えでいつも印の無い物の後ろ（上）に来る。固定の出力が off なら、印の無い物の後に同じく出力へ描く
+        bool m_isDrawnAtWindowResolution = false;
         SpriteShading m_shading = SpriteShading::Texture;
         /// 縁取りの色（DistanceFieldText だけが使う。乗算済みでないアルファ。A が 0 なら縁取りなし）
         Vector4 m_outlineColor = { 0.0f, 0.0f, 0.0f, 0.0f };
@@ -39,7 +42,7 @@ namespace Engine {
         /// 上に重ねる字の色の A（DistanceFieldText の、縁取りだけを先に描く回で使う。輪の A を、後で字を上に重ねた結果が 1 回で描く式と同じになるように
         /// 補う。字の中を描く回と、縁取りの無い字では 0）
         float m_overlayFillAlpha = 0.0f;
-        /// 並べ替えのキー（RenderQueue::Sort が作る。上位から 層 → 層の中の順 → UI の親の数。同じキーは積んだ順のまま）
+        /// 並べ替えのキー（RenderQueue::Sort が作る。上位から 窓の解像度で描くか → 層 → 層の中の順 → UI の親の数。同じキーは積んだ順のまま）
         std::uint64_t m_sortKey = 0;
     };
 } // namespace Engine

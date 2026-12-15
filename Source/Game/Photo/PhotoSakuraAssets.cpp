@@ -42,8 +42,9 @@ namespace {
     /// @brief 草を全部の密度で置く範囲（m）と、その外に残す割合（遠くは数を減らす）。
     constexpr float kGrassDenseExtent = 46.0f;
     constexpr float kGrassOuterKeep = 0.35f;
-    constexpr float kTallGrassDensity = 10.0f;
-    constexpr float kShortGrassDensity = 14.0f;
+    // 草の密度（2026-12-11 に、重さを下げるため 7 割にした。前は 10・14）
+    constexpr float kTallGrassDensity = 7.0f;
+    constexpr float kShortGrassDensity = 9.8f;
     constexpr std::uint32_t kGrassVariantCount = 4;
     /// @brief 積もった花びらの板の枚数と、桜の根元からの広がり（m）。
     constexpr std::uint32_t kGroundPetalCount = 17000; // 根元に溜まるように、数を増やして内側へ寄せる（段 5 の U4）
@@ -56,6 +57,9 @@ namespace {
     constexpr float kForestEdgeWander = 12.0f;
     constexpr float kForestEdgeDepth = 26.0f;
     constexpr float kForestDensity = 0.014f;
+    // 森の木の 4 段目（いちばん遠い形。2026-12-11 に森の重さを下げるために足した）: 枝を残す太さ（幹の太さに掛ける）と、葉の塊の枡の倍率
+    constexpr double kForestCoarseCut = 0.5;
+    constexpr double kForestCoarseClumpScale = 2.0;
 
     [[nodiscard]] float Smoothstep(float edge0, float edge1, float x) {
         const float t = std::clamp((x - edge0) / (edge1 - edge0), 0.0f, 1.0f);
@@ -285,7 +289,7 @@ namespace {
     [[nodiscard]] bool TryCreateGrassType(Engine::GraphicsDevice& device, Engine::GrassClumpDesc desc, std::uint32_t seed, PhotoSakuraPlantType& out) {
         out.m_lodCount = 2;
         for (std::uint32_t variant = 0; variant < kGrassVariantCount; ++variant) {
-            std::array<std::shared_ptr<Engine::Mesh>, 3> lods;
+            PhotoSakuraLodMeshes lods;
             for (std::uint32_t lod = 0; lod < 2; ++lod) {
                 Engine::GrassClumpDesc lodDesc = desc;
                 lodDesc.m_segments = lod == 0 ? desc.m_segments : 2;
@@ -403,7 +407,7 @@ namespace {
         const std::array<Engine::Vector3, 4> radii = { Engine::Vector3(0.22f, 0.13f, 0.18f), Engine::Vector3(0.16f, 0.12f, 0.2f), Engine::Vector3(0.26f, 0.16f, 0.21f),
             Engine::Vector3(0.14f, 0.09f, 0.12f) };
         for (std::size_t variant = 0; variant < radii.size(); ++variant) {
-            std::array<std::shared_ptr<Engine::Mesh>, 3> lods;
+            PhotoSakuraLodMeshes lods;
             lods[0] = CreateRockMesh(device, radii[variant], 200u + static_cast<std::uint32_t>(variant) * 7u);
             if (lods[0] == nullptr) {
                 return false;
@@ -447,7 +451,7 @@ namespace {
 
     /// @brief 積もった花びらの板（地面に沿って寝かせた小さな板。根元ほど多い）を作る。
     [[nodiscard]] bool TryCreateGroundPetals(Engine::GraphicsDevice& device, const PhotoSakuraTerrain& terrain, PhotoSakuraPlantType& out) {
-        std::array<std::shared_ptr<Engine::Mesh>, 3> lods;
+        PhotoSakuraLodMeshes lods;
         lods[0] = Engine::CreatePlaneMesh(device);
         if (lods[0] == nullptr) {
             return false;
@@ -482,10 +486,12 @@ namespace {
         return true;
     }
 
-    /// @brief 山の森の木を作る（コナラとスギを 3 本ずつ、LOD 3 段で、樹皮と葉を別の Mesh に）。
+    /// @brief 山の森の木を作る（コナラとスギを 3 本ずつ、LOD 4 段で、樹皮と葉を別の Mesh に）。
+    /// @note  段 0〜2 は木の生成の 3 段。段 3 は、同じ種で、細い枝を刈る太さ（LodCut2）と葉の塊の枡（LodClump）を上げた型から作った段 2 の形
+    ///        （骨組みは同じなので、幹と太い枝と冠の形は段 2 と合う。樹皮の添字は数百〜千ほどになる）。
     [[nodiscard]] bool TryCreateForest(Engine::GraphicsDevice& device, const PhotoSakuraTerrain& terrain, PhotoSakuraAssets& assets) {
-        assets.m_forestBark.m_lodCount = 3;
-        assets.m_forestLeaves.m_lodCount = 3;
+        assets.m_forestBark.m_lodCount = 4;
+        assets.m_forestLeaves.m_lodCount = 4;
         for (std::uint32_t variant = 0; variant < 6; ++variant) {
             Engine::TreeType type = Engine::MakeTreeTypePreset(variant < 3 ? Engine::TreeTypePreset::Konara : Engine::TreeTypePreset::Sugi);
             // 遠くから見る木なので、葉を大きく多くして、幹の棒が目立たないようにする
@@ -495,11 +501,18 @@ namespace {
                 type.Set(Engine::TreeParam::CrownBase, 0.15);
             }
             const Engine::TreeModelData tree = Engine::GenerateTree(type, 400u + variant);
-            std::array<std::shared_ptr<Engine::Mesh>, 3> bark;
-            std::array<std::shared_ptr<Engine::Mesh>, 3> leaves;
-            for (std::size_t lod = 0; lod < 3; ++lod) {
-                if (tree.m_lods[lod].has_value()) {
-                    const Engine::TreeMeshLod& data = *tree.m_lods[lod];
+            Engine::TreeType coarseType = type;
+            coarseType.Set(Engine::TreeParam::LodCut2, kForestCoarseCut);
+            coarseType.Set(Engine::TreeParam::LodClump, type.Get(Engine::TreeParam::LodClump) * kForestCoarseClumpScale);
+            Engine::TreeGenerateOptions coarseOptions;
+            coarseOptions.m_buildLods = { false, false, true };
+            const Engine::TreeModelData coarseTree = Engine::GenerateTree(coarseType, 400u + variant, coarseOptions);
+            PhotoSakuraLodMeshes bark;
+            PhotoSakuraLodMeshes leaves;
+            for (std::size_t lod = 0; lod < 4; ++lod) {
+                const std::optional<Engine::TreeMeshLod>& source = lod < 3 ? tree.m_lods[lod] : coarseTree.m_lods[2];
+                if (source.has_value()) {
+                    const Engine::TreeMeshLod& data = *source;
                     bark[lod] = CreateRangeMesh(device, data, 0, data.m_barkAliveIndexCount, true);
                     leaves[lod] = CreateRangeMesh(device, data, data.m_barkIndexCount, data.m_cardAliveIndexCount, true);
                 }

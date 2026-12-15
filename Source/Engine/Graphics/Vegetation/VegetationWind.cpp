@@ -83,9 +83,11 @@ namespace Engine {
                 const float v = static_cast<float>(y) / static_cast<float>(size);
                 // 粗い 4 マスと細かい 8 マス（どちらも絵の 1 辺で周期が閉じる）
                 const float value = 0.65f * ValueNoise(u * 4.0f, v * 4.0f, 4, seed) + 0.35f * ValueNoise(u * 8.0f, v * 8.0f, 8, seed + 17u);
+                // G は R と別の seed の同じ形のノイズ（木の枝の横の揺れが読む。R と無関係に揺れるように）
+                const float side = 0.65f * ValueNoise(u * 4.0f, v * 4.0f, 4, seed + 101u) + 0.35f * ValueNoise(u * 8.0f, v * 8.0f, 8, seed + 211u);
                 const std::size_t i = (static_cast<std::size_t>(y) * size + x) * 4;
                 pixels[i + 0] = static_cast<std::uint8_t>(std::clamp(value, 0.0f, 1.0f) * 255.0f + 0.5f);
-                pixels[i + 1] = 0;
+                pixels[i + 1] = static_cast<std::uint8_t>(std::clamp(side, 0.0f, 1.0f) * 255.0f + 0.5f);
                 pixels[i + 2] = 0;
                 pixels[i + 3] = 255;
             }

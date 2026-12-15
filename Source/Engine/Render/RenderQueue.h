@@ -12,6 +12,7 @@
 #include "Engine/Render/VegetationItem.h"
 #include "Engine/Render/WaterItem.h"
 #include "Engine/Render/WaterfallItem.h"
+#include "Engine/Render/WorldTextItem.h"
 #include "Engine/Utility/Math/Vector3.h"
 
 namespace Engine {
@@ -23,6 +24,13 @@ namespace Engine {
     /// @note  描画しない。Scene を知らない。
     class RenderQueue final {
     public:
+        /// @brief 前のフレームの動き（モーションベクトル。TAA の t1・t2-5）。RenderItem::m_previousMotionSlot の番号で引く（DOD-2 の ⑭b）。
+        struct PreviousMotion {
+            Matrix m_world; ///< 前のフレームのワールド行列（前が無ければ今の world と同じ）
+            /// 前のフレームのスキンの行（借用。Animator::GetPreviousSkinRows。空か数が要求の m_skinRows と違えば、前も今の行として、骨の動きを速度に入れない）
+            std::span<const Vector4> m_skinRows;
+        };
+
         /// @brief 描画の要求を積む（CPP-VOC-006 の Submit）。
         /// @note  基本色のアルファが 0 以下の Material（Material::IsFullyTransparent）の要求は積まない（描かない）。
         ///        Material::ShouldBlend（AlphaMode::Blend か、A が 1 未満）なら透明の列、ほかは不透明の列に積む（毎フレーム決める）。
@@ -36,6 +44,11 @@ namespace Engine {
         /// @brief 画面の 2D の四角の描画の要求を積む（CPP-VOC-006 の Submit）。色の A が 0 以下（と NaN）で、効く縁取り（描き方が DistanceFieldText で、縁取りの色の A が 0 より大きく、縁の値が 0.5 未満）も無い要求は積まない（見えないので描かない）。
         /// @note  並べ替えのキーは Sort で作る。
         void SubmitSprite(const SpriteItem& item);
+
+        /// @brief 3D 空間の字の塊の描画の要求を、その四角（板 → 縁取り → 字の中の順）と一緒に積む（CPP-VOC-006 の Submit。WorldText）。
+        ///        四角は字の四角の列の末尾に写し、要求の m_firstGlyph と m_glyphCount を置き直してから積む。四角が 0 枚の要求は積まない。
+        /// @note  並べ替えない（WorldTextPass が視点ごとに、カメラから遠い順に並べて描く）。
+        void SubmitWorldText(const WorldTextItem& item, std::span<const WorldTextGlyph> glyphs);
 
         /// @brief 草木の型の描画の要求を積む（CPP-VOC-006 の Submit。9e2n）。1 本も無い要求（m_instanceCount が 0）と、基本色のアルファが 0 以下の
         ///        Material の要求は積まない。
@@ -59,6 +72,30 @@ namespace Engine {
         ///        同じ絵を 2 回積んでも、写すのは 1 回（2 回目は、変わった四角が無い）。
         void SubmitTerrainSurfaceMaps(TerrainSurfaceMaps& maps) { m_terrainSurfaceMaps.push_back(&maps); }
 
+        /// @brief 次に積む要求に、前のフレームの動きを持たせるか（DOD-2 の ⑭b）。RenderSystem::Draw が、前の world の列を頼まれたフレームで立て、
+        ///        次のフレームの集め（MeshRenderer::Submit）が読む。Clear では下ろさない（集めの前に Clear するので）。
+        /// @note  立てていないフレームの要求は前の動きを持たない（TAA を on にした最初のフレームだけ。そのフレームは履歴を捨てるので、絵に出ない）。
+        void SetPreviousMotionWanted(bool isWanted) { m_isPreviousMotionWanted = isWanted; }
+
+        /// @brief 前のフレームの動きを積むフレームか（SetPreviousMotionWanted）。
+        [[nodiscard]] bool IsPreviousMotionWanted() const { return m_isPreviousMotionWanted; }
+
+        /// @brief 前のフレームの動きを列に積み、その番号（RenderItem::m_previousMotionSlot に入れる）を返す（DOD-2 の ⑭b）。
+        /// @return 積まないフレーム（IsPreviousMotionWanted が false）は kNoPreviousMotionSlot
+        [[nodiscard]] std::uint32_t AddPreviousMotion(const PreviousMotion& motion) {
+            if (!m_isPreviousMotionWanted) {
+                return kNoPreviousMotionSlot;
+            }
+            m_previousMotions.push_back(motion);
+            return static_cast<std::uint32_t>(m_previousMotions.size() - 1);
+        }
+
+        /// @brief 要求の前のフレームの動きを引く。
+        /// @return 無ければ nullptr（前も今の world とスキンの行として扱う）。ポインタはそのフレームの中でだけ有効
+        [[nodiscard]] const PreviousMotion* FindPreviousMotion(const RenderItem& item) const {
+            return item.m_previousMotionSlot < m_previousMotions.size() ? &m_previousMotions[item.m_previousMotionSlot] : nullptr;
+        }
+
         /// @brief 不透明の列は 層 → Material → Mesh → サブメッシュ → 層の中の順、透明の列は 層 → カメラから遠い順 → 層の中の順で並べ替える。
         ///        どちらも同じキーは積んだ順のまま（透明の列では、1 つの物のサブメッシュは同じ距離なので、サブメッシュの番号の順のまま）。
         ///        不透明の列の Mesh とサブメッシュの順は、同じ Material の同じ Mesh のサブメッシュの要求を続けて並べ、描く部品が 1 回の描画にまとめるため
@@ -80,12 +117,15 @@ namespace Engine {
             m_transparentItems.clear();
             m_particleItems.clear();
             m_spriteItems.clear();
+            m_worldTextItems.clear();
+            m_worldTextGlyphs.clear();
             m_vegetationItems.clear();
             m_fireVolumeItems.clear();
             m_waterItems.clear();
             m_waterfallItems.clear();
             m_wetnessFlowItems.clear();
             m_terrainSurfaceMaps.clear();
+            m_previousMotions.clear();
         }
 
         /// @brief 不透明の列に積まれた要求（OpaquePass が描く）。span はそのフレームの中でだけ有効。
@@ -97,8 +137,14 @@ namespace Engine {
         /// @brief 粒の列に積まれた要求（ParticlePass が描く）。span はそのフレームの中でだけ有効。
         [[nodiscard]] std::span<const ParticleItem> GetParticleItems() const { return m_particleItems; }
 
-        /// @brief 画面の 2D の四角の列に積まれた要求（SpritePass が描く）。span はそのフレームの中でだけ有効。
+        /// @brief 画面の 2D の四角の列に積まれた要求（SpritePass が描く）。span はそのフレームの中でだけ有効。Sort の後は、窓の解像度で描く物（L-2b）が後ろにまとまる。
         [[nodiscard]] std::span<const SpriteItem> GetSpriteItems() const { return m_spriteItems; }
+
+        /// @brief 3D 空間の字の塊の列に積まれた要求（WorldTextPass が描く）。span はそのフレームの中でだけ有効。
+        [[nodiscard]] std::span<const WorldTextItem> GetWorldTextItems() const { return m_worldTextItems; }
+
+        /// @brief 3D 空間の字の四角の列（WorldTextItem::m_firstGlyph と m_glyphCount で引く）。span はそのフレームの中でだけ有効。
+        [[nodiscard]] std::span<const WorldTextGlyph> GetWorldTextGlyphs() const { return m_worldTextGlyphs; }
 
         /// @brief 草木の型の列に積まれた要求（VegetationPass が描く）。span はそのフレームの中でだけ有効。
         [[nodiscard]] std::span<const VegetationItem> GetVegetationItems() const { return m_vegetationItems; }
@@ -123,11 +169,15 @@ namespace Engine {
         std::vector<RenderItem> m_transparentItems;
         std::vector<ParticleItem> m_particleItems;
         std::vector<SpriteItem> m_spriteItems;
+        std::vector<WorldTextItem> m_worldTextItems;
+        std::vector<WorldTextGlyph> m_worldTextGlyphs;
         std::vector<VegetationItem> m_vegetationItems;
         std::vector<FireVolumeItem> m_fireVolumeItems;
         std::vector<WaterItem> m_waterItems;
         std::vector<WaterfallItem> m_waterfallItems;
         std::vector<WetnessFlowItem> m_wetnessFlowItems;
         std::vector<TerrainSurfaceMaps*> m_terrainSurfaceMaps; ///< 借用（地形の Component が持つ。このフレームの Draw の間だけ使う）
+        std::vector<PreviousMotion> m_previousMotions;         ///< 前のフレームの動き（RenderItem::m_previousMotionSlot で引く。DOD-2 の ⑭b）
+        bool m_isPreviousMotionWanted = false;                 ///< 前のフレームの動きを積むか（SetPreviousMotionWanted）
     };
 } // namespace Engine

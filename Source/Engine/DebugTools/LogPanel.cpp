@@ -237,6 +237,10 @@ namespace Engine {
                 ImGui::PushID(static_cast<int>(static_cast<std::uint32_t>(entry.m_sequence)));
                 ImGui::SetNextItemSelectionUserData(row);
                 ImGui::Selectable("##Line", m_selectedSequences.contains(entry.m_sequence), ImGuiSelectableFlags_None, ImVec2(rowWidth, lineHeight));
+                // ダブルクリックで、行の口を呼ぶ（ビルドの誤りの行なら、エディターのその行を開く。エンジン化の E4 ③）
+                if (m_lineOpener && ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+                    m_lineOpener(entry.m_text);
+                }
                 ImGui::PopID();
                 const ImU32 color = entry.m_level == LogLevel::Warn ? warnColor : (entry.m_level == LogLevel::Error ? errorColor : infoColor);
                 ImGui::GetWindowDrawList()->AddText(rowPosition, color, textBegin, textEnd);

@@ -96,6 +96,10 @@ namespace Engine {
         ///        InputSlot。9e2n の b③ の風）。
         static constexpr std::uint32_t kVegetationWindSlot = 5;
 
+        /// @brief 速度の物の段のスキンの版（MotionVectorObjectSkinnedVS）が読む、前のフレームの骨の行の場所（リングの頭からのバイト。uint 1 つ）を置く頂点バッファの
+        ///        スロット（MotionVectorPass がリングに 1 つ書き、ストライド 0 のビューで置く。TAA の t2-5）。
+        static constexpr std::uint32_t kPreviousSkinRowsSlot = 6;
+
         Mesh();  // ComPtr を前方宣言の型のまま持つので、.cpp で定義する（= default だと、Mesh を作る .cpp で型の中身が要る）
         ~Mesh(); // 同じ理由で .cpp で定義する。Destroy を呼ぶ（CPP-OWN-004）
         Mesh(const Mesh&) = delete;
@@ -255,7 +259,8 @@ namespace Engine {
         ///        （呼ぶ側が Begin していれば、それに乗る）。
         /// @param subMeshes      サブメッシュの表（メッシュレットをサブメッシュごとに分ける。範囲は呼ぶ側が確かめてある）
         /// @param outlineNormals 輪郭線の平均した法線（BuildOutlineNormals。頂点と同じ数）
-        /// @param meshlets       作ってあるメッシュレット（受け取る。nullptr なら、メッシュシェーダーのある GPU でここで作る。無い GPU では使わない）
+        /// @param meshlets       作ってあるメッシュレット（受け取る。nullptr なら、メッシュシェーダーのある GPU でここで作り、インデックスの三角形を塊の順に並べ替えた写しを
+        ///                       インデックスのバッファにする（DOD-2 の ⑨）。無い GPU では使わない）
         [[nodiscard]] bool CreateBuffers(GraphicsDevice& device, std::span<const VertexPositionNormalTexture> vertices, std::span<const std::uint32_t> indices,
             std::span<const SubMesh> subMeshes, std::span<const float> outlineScales, std::span<const VertexSkinWeights> skinWeights,
             std::span<const VertexOutlineNormal> outlineNormals, MeshletData* meshlets);

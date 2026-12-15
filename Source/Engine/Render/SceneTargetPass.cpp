@@ -107,38 +107,40 @@ namespace Engine {
         m_device = &device;
         // 消す色は RenderView の既定で作っておく（カメラの消す色が違えば、その視点を最初に描くフレームで作り直す）。サンプルの数は描き方の設定（9aa。どの視点も同じ）。
         // 編集用の視点の組（8c-2）は、最初の OnResize で作る
+        m_engineSampleCount = renderSystem.GetMsaaSampleCount();
         for (ViewTarget& viewTarget : m_viewTargets) {
             viewTarget.m_clearColor = RenderView{}.m_clearColor;
+            viewTarget.m_antiAliasingMode = RenderView{}.m_postEffects.m_antiAliasingMode;
+            viewTarget.m_sampleCount = SelectSceneSampleCount(viewTarget.m_antiAliasingMode, m_engineSampleCount);
         }
-        m_sampleCount = renderSystem.GetMsaaSampleCount();
 #if ENGINE_DEBUG_TOOLS
         // 途中の的の窓に、メインの視点の場面の色と深度を出す（9e1 の a⑤）。多重サンプルの的は直に読まず、解決した 1 サンプルの的を出す（FW12-GPU-012。色はこのフレームの
         // 合成の前に解決した物。多重サンプルの深度は、このフレームに AO が解決したときだけ出す。前のフレームの古い深度と、まだ書いていない的は出さない）
         renderSystem.RegisterDebugTarget({ "SceneColor", DebugTargetViewMode::LinearColor, [this] {
                                               ViewTarget& target = m_viewTargets[static_cast<std::size_t>(RenderViewId::Main)];
-                                              RenderTarget& source = m_sampleCount > 1 ? target.m_resolvedColorTarget : target.m_sceneTarget;
+                                              RenderTarget& source = target.m_sampleCount > 1 ? target.m_resolvedColorTarget : target.m_sceneTarget;
                                               return source.IsCreated() && source.GetSampleCount() == 1
                                                   ? DebugTargetSource{ &source.GetColor(), source.GetColorSrvIndex(), source.GetDesc().m_width, source.GetDesc().m_height }
                                                   : DebugTargetSource{};
                                           } });
         renderSystem.RegisterDebugTarget({ "SceneDepth", DebugTargetViewMode::Depth, [this] {
                                               ViewTarget& target = m_viewTargets[static_cast<std::size_t>(RenderViewId::Main)];
-                                              RenderTarget& source = m_sampleCount > 1 ? target.m_resolvedDepthTarget : target.m_sceneTarget;
-                                              const bool isFresh = m_sampleCount == 1 || target.m_isDepthResolvedThisFrame;
+                                              RenderTarget& source = target.m_sampleCount > 1 ? target.m_resolvedDepthTarget : target.m_sceneTarget;
+                                              const bool isFresh = target.m_sampleCount == 1 || target.m_isDepthResolvedThisFrame;
                                               return source.IsCreated() && source.GetSampleCount() == 1 && isFresh
                                                   ? DebugTargetSource{ &source.GetDepth(), source.GetDepthSrvIndex(), source.GetDesc().m_width, source.GetDesc().m_height }
                                                   : DebugTargetSource{};
                                           } });
 #endif
-        // メインの視点の的の大きさは、出力の大きさ（8c-1）
-        if (!CreateTargets(RenderViewId::Main, renderSystem.GetOutputWidth(), renderSystem.GetOutputHeight())) {
-            if (m_sampleCount == 1) {
+        // メインの視点の的の大きさは、場面を描く大きさ（8c-1 では出力の大きさ。TAA の t3 で、描く解像度を掛けた大きさ）
+        if (!CreateTargets(RenderViewId::Main, renderSystem.GetRenderWidth(RenderViewId::Main), renderSystem.GetRenderHeight(RenderViewId::Main))) {
+            if (m_viewTargets[static_cast<std::size_t>(RenderViewId::Main)].m_sampleCount == 1) {
                 Finalize();
                 return false; // 1 サンプルの場面の的を作れないのは、前と同じく起動の失敗
             }
             // 多重サンプルの的か解決の PSO を作れない（大きい窓の 8x で GPU のメモリが足りないなど）: 起動は続け、作り直せるまで効果と MSAA を飛ばす（OnResize の
             // 失敗と同じ扱い。数は下げないので、「デバッグ」の窓か settings.json で下げる）。起動を止めると、settings.json に残った数で、次の起動も止まるため
-            ENGINE_LOG_WARN(std::format("the post effect scene target cannot be created with {} samples at startup; post effects and MSAA are skipped, and the scene is drawn straight to the output without the conversion to sRGB (it looks darker), until the size, the clear color or the sample count changes.", m_sampleCount));
+            ENGINE_LOG_WARN(std::format("the post effect scene target cannot be created with {} samples at startup; post effects and MSAA are skipped, and the scene is drawn straight to the output without the conversion to sRGB (it looks darker), until the size, the clear color or the sample count changes.", m_engineSampleCount));
             m_viewTargets[static_cast<std::size_t>(RenderViewId::Main)].m_hasWarnedCreateFailure = true;
         }
         return true;
@@ -155,7 +157,7 @@ namespace Engine {
         m_depthResolveShader.reset();
         m_pipelineStates = nullptr;
         m_device = nullptr;
-        m_sampleCount = 1;
+        m_engineSampleCount = 1;
         m_isPostEffectPassAvailable = false;
         m_isDepthResolveRequired = false;
     }
@@ -169,13 +171,21 @@ namespace Engine {
         // 前の作り直しに失敗して的が無いときも、色が変われば作り直してみる（そのため FindActiveTarget より先に見る）。大きさは出力の大きさ（8c-1）。
         // 失敗が続くとき毎フレーム Error を出さないように、試すのは大きさか色かサンプルの数が変わったときだけ（大きさは OnResize、サンプルの数は OnMsaaSampleCountChanged）。
         // 解決の的は消さないので消す色を持たず、できていれば作り直さない（CreateResolveTargets）
+        // 縁の取り方（TAA の t2）が変わって、組のサンプルの数が変わるとき（Taa か None と Msaa の間）も、同じ所で作り直す
         if (m_isPostEffectPassAvailable) {
-            const std::array<float, 4>& clearColor = context.GetView().m_clearColor;
-            if (std::memcmp(clearColor.data(), viewTarget.m_clearColor.data(), sizeof(viewTarget.m_clearColor)) != 0) {
+            const RenderView& renderView = context.GetView();
+            const std::array<float, 4>& clearColor = renderView.m_clearColor;
+            const AntiAliasingMode antiAliasingMode = renderView.m_postEffects.m_antiAliasingMode;
+            const std::uint32_t sampleCount = SelectSceneSampleCount(antiAliasingMode, m_engineSampleCount);
+            viewTarget.m_antiAliasingMode = antiAliasingMode;
+            const bool isClearColorChanged = std::memcmp(clearColor.data(), viewTarget.m_clearColor.data(), sizeof(viewTarget.m_clearColor)) != 0;
+            const bool isSampleCountChanged = sampleCount != viewTarget.m_sampleCount;
+            if (isClearColorChanged || isSampleCountChanged) {
                 viewTarget.m_clearColor = clearColor;
-                const bool isRecreated = CreateTargets(view, context.m_outputWidth, context.m_outputHeight);
+                viewTarget.m_sampleCount = sampleCount;
+                const bool isRecreated = CreateTargets(view, context.m_renderWidth, context.m_renderHeight);
                 if (!isRecreated && !viewTarget.m_hasWarnedCreateFailure) {
-                    ENGINE_LOG_WARN(std::format("the post effect scene target ({} view) cannot be recreated for the new clear color; post effects and MSAA are skipped, and the scene is drawn straight to the output without the conversion to sRGB (it looks darker), until the size, the clear color or the sample count changes.",
+                    ENGINE_LOG_WARN(std::format("the post effect scene target ({} view) cannot be recreated for the new clear color or anti-aliasing mode; post effects and MSAA are skipped, and the scene is drawn straight to the output without the conversion to sRGB (it looks darker), until the size, the clear color or the sample count changes.",
                         GetRenderViewName(view)));
                 }
                 viewTarget.m_hasWarnedCreateFailure = !isRecreated;
@@ -208,7 +218,7 @@ namespace Engine {
         if (m_device == nullptr) {
             return;
         }
-        m_sampleCount = sampleCount;
+        m_engineSampleCount = sampleCount;
         // 作ろうとしたことのある組（大きさを覚えている組。編集用の視点は、Scene の窓が一度でも絵を出した後）を、今の大きさで作り直す（解決の PSO も CreateTargets が作る。
         // 多重サンプルに初めてなったとき。作れなければ、その組の的も手放して、効果と MSAA を飛ばす）
         for (std::size_t index = 0; index < m_viewTargets.size(); ++index) {
@@ -216,6 +226,12 @@ namespace Engine {
             if (viewTarget.m_width <= 0 || viewTarget.m_height <= 0) {
                 continue;
             }
+            // 縁の取り方が Taa か None の組は 1 サンプルのまま（エンジンの数を使わない。TAA の t2）なので、作り直さない
+            const std::uint32_t viewSampleCount = SelectSceneSampleCount(viewTarget.m_antiAliasingMode, sampleCount);
+            if (viewSampleCount == viewTarget.m_sampleCount && viewTarget.m_sceneTarget.IsCreated()) {
+                continue;
+            }
+            viewTarget.m_sampleCount = viewSampleCount;
             const RenderViewId view = static_cast<RenderViewId>(index);
             const bool isReady = CreateTargets(view, viewTarget.m_width, viewTarget.m_height);
             if (!isReady && !viewTarget.m_hasWarnedCreateFailure) {
@@ -231,7 +247,7 @@ namespace Engine {
         RenderTarget& sceneTarget = m_viewTargets[static_cast<std::size_t>(context.m_viewFrame.m_id)].m_sceneTarget;
         const RenderTargetDesc& desc = sceneTarget.GetDesc();
         const bool isActive = m_isPostEffectPassAvailable && sceneTarget.IsCreated() &&
-            desc.m_width == static_cast<std::uint32_t>(context.m_outputWidth) && desc.m_height == static_cast<std::uint32_t>(context.m_outputHeight);
+            desc.m_width == static_cast<std::uint32_t>(context.m_renderWidth) && desc.m_height == static_cast<std::uint32_t>(context.m_renderHeight);
         return isActive ? &sceneTarget : nullptr;
     }
 
@@ -282,7 +298,7 @@ namespace Engine {
         viewTarget.m_height = height;
         // 描く的は、大きさのほかに消す色とサンプルの数も変わるので、いつも Create で作る（前の資源と枡は遅延で手放す。大きさが範囲の外か、GPU がその数を扱えなければ、
         // RenderTarget が Error を出す）
-        const bool isReady = viewTarget.m_sceneTarget.Create(*m_device, MakeSceneTargetDesc(width, height, viewTarget.m_clearColor, m_sampleCount), kSceneTargetNames[index]) &&
+        const bool isReady = viewTarget.m_sceneTarget.Create(*m_device, MakeSceneTargetDesc(width, height, viewTarget.m_clearColor, viewTarget.m_sampleCount), kSceneTargetNames[index]) &&
             CreateResolveTargets(view, width, height) && CreateResolvePipelineStates(view);
         if (!isReady) {
             // どれかを作れなければ、その組の全部を手放す（描く的だけが残ると、読む側が読めない絵を描く。解決の PSO が無いと、解決の的が描かれないまま読まれる。
@@ -295,7 +311,7 @@ namespace Engine {
     bool SceneTargetPass::CreateResolveTargets(RenderViewId view, int width, int height) {
         const std::size_t index = static_cast<std::size_t>(view);
         ViewTarget& viewTarget = m_viewTargets[index];
-        if (m_sampleCount == 1) {
+        if (viewTarget.m_sampleCount == 1) {
             // 1 サンプルでは解決しない（読む側は描く的をそのまま読む）
             viewTarget.m_resolvedColorTarget.Destroy();
             viewTarget.m_resolvedDepthTarget.Destroy();
@@ -325,13 +341,10 @@ namespace Engine {
             return;
         }
         m_isDepthResolveRequired = true;
-        if (m_sampleCount == 1) {
-            return; // 1 サンプルでは解決しない（多重サンプルに切り替えたときに、CreateResolveTargets が作る）
-        }
         for (std::size_t index = 0; index < m_viewTargets.size(); ++index) {
             ViewTarget& viewTarget = m_viewTargets[index];
-            if (viewTarget.m_width <= 0 || viewTarget.m_resolvedDepthTarget.IsCreated() || !viewTarget.m_sceneTarget.IsCreated()) {
-                continue; // まだ作っていない組（作るときに足す）か、もうある
+            if (viewTarget.m_sampleCount == 1 || viewTarget.m_width <= 0 || viewTarget.m_resolvedDepthTarget.IsCreated() || !viewTarget.m_sceneTarget.IsCreated()) {
+                continue; // 1 サンプルの組（解決しない。多重サンプルに切り替えたときに、CreateResolveTargets が作る）、まだ作っていない組（作るときに足す）か、もうある
             }
             const auto view = static_cast<RenderViewId>(index);
             if (!CreateResolveTargets(view, viewTarget.m_width, viewTarget.m_height) || !CreateResolvePipelineStates(view)) {
@@ -349,12 +362,12 @@ namespace Engine {
     }
 
     bool SceneTargetPass::CreateResolvePipelineStates(RenderViewId view) {
-        if (m_sampleCount == 1) {
+        const ViewTarget& viewTarget = m_viewTargets[static_cast<std::size_t>(view)];
+        if (viewTarget.m_sampleCount == 1) {
             return true; // 解決しない（多重サンプルに切り替えたときに作る）
         }
         // 解決の PSO を、解決の的の形式で作っておく（最初のフレームの遅れを避ける。どの視点の組も形式は同じなので、2 つ目の組では表から引くだけ。Draw の鍵は今の描く先から
         // 取る。Error は PipelineStateCache が出す）。深度の解決の PSO は、深度の解決の的があるときに作る
-        const ViewTarget& viewTarget = m_viewTargets[static_cast<std::size_t>(view)];
         const bool isColorReady = m_pipelineStates->FindOrCreate(MakeResolvePipelineStateKey(*m_colorResolveShader, DepthStencilStateType::ReadOnly,
                                       viewTarget.m_resolvedColorTarget.GetColorFormat(), viewTarget.m_resolvedColorTarget.GetDepthFormat())) != nullptr;
         const bool isDepthReady = !viewTarget.m_resolvedDepthTarget.IsCreated() ||

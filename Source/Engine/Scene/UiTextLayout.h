@@ -61,6 +61,21 @@ namespace Engine {
     [[nodiscard]] UiTextLayoutResult LayoutUiText(std::span<const char32_t> codepoints, std::span<const float> advances, const FontLineMetrics& lineMetrics,
         const UiTextStyle& style, const Vector2& boxSize);
 
+    /// @brief 字の塊の大きさ（MeasureUiText と UiText::ComputeTextBlockSize の結果）。
+    struct UiTextBlockSize {
+        Vector2 m_size;              ///< 幅と高さ（基準の解像度の画素。空の文は 0）
+        std::size_t m_lineCount = 0; ///< 行の数（LayoutUiText と同じ数え方）
+    };
+    /// @brief 字の番号の列を、幅 boxWidth の四角で並べたときの、字の塊の大きさ（オプション画面の雛形が、説明の高さを測って下に箱を並べるのに使う）。
+    /// @param codepoints  LayoutUiText と同じ
+    /// @param advances    LayoutUiText と同じ
+    /// @param lineMetrics LayoutUiText と同じ
+    /// @param style       字の大きさ、行の間隔、折り返し（揃えは見ない。左と上で並べて測る）
+    /// @param boxWidth    四角の幅（基準の解像度の画素。折り返しの幅）
+    /// @return 幅 = 並べた字の右の端（字の原点 + 送り × 字の大きさ）の最大。高さ = (行の数 − 1) × 行の高さ + (ascent + descent) × 字の大きさ（LayoutUiText の字の塊の高さ）。
+    ///         数が違うときは LayoutUiText と同じくアサートして 0
+    [[nodiscard]] UiTextBlockSize MeasureUiText(std::span<const char32_t> codepoints, std::span<const float> advances, const FontLineMetrics& lineMetrics,
+        const UiTextStyle& style, float boxWidth);
     /// @brief 行の頭に来てはいけない字か（JLREQ の行頭禁則: 終わり括弧類、ハイフン類、区切り約物、中点類、句点類、読点類、繰返し記号、長音記号、小書きの仮名）。
     [[nodiscard]] bool IsLineStartProhibited(char32_t codepoint);
 

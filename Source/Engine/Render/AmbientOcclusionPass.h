@@ -88,6 +88,7 @@ namespace Engine {
 
         /// @brief view の視点の AO の的を新しい大きさで作り直す（まだ無ければ作る）。失敗したら Warn を 1 回だけ出し、作り直せるまで、その視点には描かない。
         void OnResize(RenderViewId view, int width, int height) override;
+        [[nodiscard]] bool IsDrawnAtRenderSize() const override { return true; } ///< 的は場面を描く大きさ（TaaPass より前。TAA の t3）
         [[nodiscard]] const wchar_t* GetMarkerName() const override { return L"AmbientOcclusionPass"; }
         /// @brief 編集用の視点（Debug の Scene の窓）にも描く（8c-2）。
         [[nodiscard]] bool IsDrawnInEditorView() const override { return true; }

@@ -40,6 +40,11 @@ namespace Engine {
         }
     } // namespace
 
+    float ResolveVegetationShadowDistance(const LightData& light) {
+        const float distance = light.m_vegetationShadowDistance;
+        return std::isfinite(distance) && distance > 0.0f ? std::min(distance, light.m_shadowDistance) : light.m_shadowDistance;
+    }
+
     ShadowCascades FitShadowCascades(const RenderView& view, const LightData& light, std::uint32_t tileSize) {
         ShadowCascades cascades;
         if (!light.m_shouldCastShadows || light.m_shadowCascadeCount == 0 || tileSize == 0 || !(light.m_shadowDistance > 0.0f) || !std::isfinite(light.m_shadowDistance)) {

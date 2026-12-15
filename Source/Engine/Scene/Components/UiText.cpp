@@ -182,6 +182,23 @@ namespace Engine {
         return std::min(m_outlineWidth, maxWidth);
     }
 
+    UiTextBlockSize UiText::ComputeTextBlockSize(float boxWidth) const {
+        if (m_font == nullptr || m_codepoints.empty()) {
+            return {};
+        }
+        std::vector<float> advances(m_codepoints.size(), 0.0f);
+        for (std::size_t index = 0; index < m_codepoints.size(); ++index) {
+            if (const GlyphInfo* const glyph = m_font->FindGlyph(m_codepoints[index])) {
+                advances[index] = glyph->m_advance;
+            }
+        }
+        UiTextStyle style;
+        style.m_fontSize = m_fontSize;
+        style.m_lineSpacing = m_lineSpacing;
+        style.m_isWrapEnabled = m_isWrapEnabled;
+        return MeasureUiText(m_codepoints, advances, m_font->GetLineMetrics(), style, boxWidth);
+    }
+
     void UiText::Submit(RenderQueue& queue) const {
         if (m_font == nullptr || m_codepoints.empty()) {
             return;
@@ -189,7 +206,7 @@ namespace Engine {
         const float outlineWidth = ComputeEffectiveOutlineWidth();
         // 四角は、UI の親をたどって作る（9e4b の入れ子。親が無ければ画面の中で、前と同じ値）
         UiResolvedFrame resolved;
-        if (!TryResolveUiFrame(GetGameObject(), m_layout, m_groupAlpha, GetServices().GetViewport(), GetScene().GetUiCanvasSettings(), resolved)) {
+        if (!TryResolveUiFrame(GetGameObject(), m_layout, m_groupAlpha, m_isDrawnAtWindowResolution, GetServices().GetViewport(), GetScene().GetUiCanvasSettings(), resolved)) {
             return;
         }
         const UiRectFrame& frame = resolved.m_frame;
@@ -244,6 +261,7 @@ namespace Engine {
                 item.m_layer = m_layer;
                 item.m_orderInLayer = m_orderInLayer;
                 item.m_hierarchyDepth = hierarchyDepth;
+                item.m_isDrawnAtWindowResolution = resolved.m_isDrawnAtWindowResolution;
                 item.m_shading = SpriteShading::DistanceFieldText;
                 item.m_outlineColor = outlineColor;
                 item.m_outlineEdge = outlineEdge;
@@ -302,6 +320,10 @@ namespace Engine {
             .Tooltip("字と縁取りと、UI の子孫の色の A に掛ける", "Multiplies the alpha of the text, its outline and its UI descendants")
             .Speed(kGroupAlphaDragSpeed)
             .Range(0.0, 1.0);
+        // 窓の解像度で描く（L-2b）: 固定の出力の間、自分と UI の子孫を窓の解像度で描く（UI の親をたどって継ぐ）
+        ENGINE_PROPERTY(t, "drawnAtWindowResolution", IsDrawnAtWindowResolution, SetDrawnAtWindowResolution)
+            .Label("窓の解像度で描く", "Draw at window resolution")
+            .Tooltip("固定の出力の間、自分と UI の子孫を、窓へ引き伸ばした後に窓の解像度で描く", "While the fixed output is on, draws this and its UI descendants at the window resolution after the upscale");
         // 置き方（UiImage と同じ 6 つの欄）。アンカーの最小と最大は 2 つ組のセッターに片方ずつ入れ、最小を最大より大きくしたら最大を、最大を最小より
         // 小さくしたら最小を一緒に動かす（読み込みの途中でも最小 ≤ 最大を崩さず、SetLayout のアサートに当たらないように）
         t.Property("anchorMin", &UiText::GetAnchorMin,

@@ -35,14 +35,28 @@ namespace Engine {
         };
         static_assert(kSlotCount <= kComputeIndexCount, "the GPU particle shaders use more resource indices than the compute root signature has.");
 
+        /// @brief 影の計算の資源の欄（GpuParticleShadowCS の GPU_PARTICLE_SHADOW_SLOT_* と同じ並び）。
+        enum ShadowSlot : std::uint32_t {
+            kShadowSlotParticles,
+            kShadowSlotOutput,
+            kShadowSlotShadowMap,
+            kShadowSlotTlas,
+            kShadowSlotGeometry,
+            kShadowSlotCount,
+        };
+        static_assert(kShadowSlotCount <= kComputeIndexCount, "the GPU particle shadow shader uses more resource indices than the compute root signature has.");
+
         /// @brief 1 群の数（GpuParticleUpdateCS の GPU_PARTICLE_GROUP_SIZE と同じ）。
         constexpr std::uint32_t kGpuParticleGroupSize = 64;
 
         /// @brief 1 回に進める秒の上限（止まっていたフレームの後に、粒が飛ばないように）。
         constexpr float kGpuParticleMaxDeltaTime = 0.1f;
 
-        /// @brief 当たりの列の頭のバイト数（当たりの数、生めなかった数、空きの数、使わない 4 バイト。GpuParticles.hlsli の GPU_PARTICLE_HITS_FIRST と同じ）。
+        /// @brief 当たりの列の頭のバイト数（当たりの数、生めなかった数、空きの数、決まった順の頭の枠 + 1。GpuParticles.hlsli の GPU_PARTICLE_HITS_FIRST と同じ）。
         constexpr std::uint32_t kHitsHeaderBytes = 16;
+
+        /// @brief 当たりの列の頭の、決まった順の頭の枠 + 1 の位置（バイト。GpuParticles.hlsli の GPU_PARTICLE_HITS_RING_BASE と同じ。0 は off）。
+        constexpr std::uint64_t kHitsRingBaseOffset = 12;
 
         /// @brief 進める計算の定数（GpuParticleUpdateCS の GpuParticleUpdateBuffer と同じ並び。DX11-CB-001・002）。
         struct alignas(16) GpuParticleUpdateCB {
@@ -66,8 +80,11 @@ namespace Engine {
             float g_gpSoftRange = 0.0f;            ///< 柔らかい縁の幅（m）
             std::uint32_t g_gpSoftInFirstPass = 0; ///< 1 なら、柔らかい縁の種類も 1 回目に深度で比べて描く（内蔵の GPU）
             Matrix g_gpInverseViewProjection;      ///< この視点のビュー × 射影の逆
+            std::uint32_t g_gpShadowIndex = 0;     ///< 影の列の SRV の枡の番号
+            std::uint32_t g_gpHasShadow = 0;       ///< 1 なら影の列を読む
+            std::uint32_t g_gpPad[2] = { 0, 0 };
         };
-        static_assert(sizeof(GpuParticleDrawCB) == 96 && offsetof(GpuParticleDrawCB, g_gpInverseViewProjection) == 32);
+        static_assert(sizeof(GpuParticleDrawCB) == 112 && offsetof(GpuParticleDrawCB, g_gpInverseViewProjection) == 32 && offsetof(GpuParticleDrawCB, g_gpShadowIndex) == 96);
 
         /// @brief 内蔵の GPU で、霧の板の半径に掛ける倍率（2 m → 1.4 m。Iris Xe で約 −0.24 ms。W の問 c5-5 の A）。
         constexpr float kIntegratedMistScale = 0.7f;
@@ -99,9 +116,14 @@ namespace Engine {
         m_pipelineStates = &renderSystem.GetPipelineStateCache();
         m_updateShader = renderSystem.LoadEngineComputeShader("GpuParticleUpdateCS");
         m_drawShader = renderSystem.GetStandardShader(StandardShader::GpuParticle);
-        if (m_updateShader == nullptr || m_drawShader == nullptr) {
+        m_shadowShader = renderSystem.LoadEngineComputeShader("GpuParticleShadowCS");
+        if (m_updateShader == nullptr || m_drawShader == nullptr || m_shadowShader == nullptr) {
             Finalize(); // Error は LoadEngineComputeShader が出す
             return false;
+        }
+        // 影線の版は、RayQuery を使える GPU でだけ読む（使えない GPU では PSO を作れない。読めなければ、レイの影のフレームも雲の影だけを掛ける）
+        if (device.IsRayQuerySupported()) {
+            m_shadowRtShader = renderSystem.LoadEngineComputeShader("GpuParticleShadowRtCS");
         }
         m_hitReadback.Initialize(device);
         // 粒の列は全部空き（残りの秒 0）、空きの列は 0〜枠の数 − 1、空きの数は枠の数で始める
@@ -115,11 +137,14 @@ namespace Engine {
         m_particles = CreateParticleBuffer(device, kGpuParticleStride * kGpuParticleCapacity, L"GpuParticles.Particles", particleZeros);
         m_freeList = CreateParticleBuffer(device, 4 * kGpuParticleCapacity, L"GpuParticles.FreeList", std::as_bytes(std::span(freeList)));
         m_hits = CreateParticleBuffer(device, static_cast<std::uint32_t>(hitsInitial.size() * 4), L"GpuParticles.Hits", std::as_bytes(std::span(hitsInitial)));
-        if (m_particles == nullptr || m_freeList == nullptr || m_hits == nullptr) {
+        const std::vector<float> shadowsInitial(kGpuParticleCapacity, 1.0f);
+        m_shadows = CreateParticleBuffer(device, 4 * kGpuParticleCapacity, L"GpuParticles.Shadows", std::as_bytes(std::span(shadowsInitial)));
+        if (m_particles == nullptr || m_freeList == nullptr || m_hits == nullptr || m_shadows == nullptr) {
             // 粒の無いまま動く（生む側は IsReady を見て生まない）。Error は GpuBuffer が出す
             m_particles.reset();
             m_freeList.reset();
             m_hits.reset();
+            m_shadows.reset();
         }
         return true;
     }
@@ -133,16 +158,21 @@ namespace Engine {
         m_particles.reset();
         m_freeList.reset();
         m_hits.reset();
+        m_shadows.reset();
         m_updateShader.reset();
         m_drawShader.reset();
+        m_shadowShader.reset();
+        m_shadowRtShader.reset();
+        m_hasShadows = false;
         m_pipelineStates = nullptr;
         m_device = nullptr;
     }
 
     bool GpuParticlePass::IsSoftParticleEnabled(const GraphicsDevice& device) { return !device.IsUnifiedMemoryArchitecture(); }
 
-    void GpuParticlePass::PrepareFrame([[maybe_unused]] const RenderFrame& frame) {
+    void GpuParticlePass::PrepareFrame(const RenderFrame& frame) {
         ++m_frameSerial;
+        m_isDeterministicOrderRequested = frame.m_weatherParticles.m_isDeterministicOrder;
         // 柔らかい縁の種類が生まれている間は、多重サンプルの場面の深度の解決の的を、AO が無い GPU（内蔵の GPU など）でも作ってもらう
         // （2 回目の描画が深度を読むため。体積の火と同じ口。一度頼んだら作り続ける）
         if (m_device != nullptr && IsSoftParticleEnabled(*m_device) && m_lastSoftEmitFrame != 0 && m_frameSerial <= m_lastSoftEmitFrame + kSoftIdleFrames &&
@@ -155,6 +185,7 @@ namespace Engine {
         if (!IsReady()) {
             return;
         }
+        ApplyDeterministicOrderChange(context);
         if (m_lastEmitFrame == 0 || m_frameSerial > m_lastEmitFrame + kIdleFrames) {
             PollHits(); // 生まなくなった後に残った札も受ける
             return;
@@ -164,6 +195,37 @@ namespace Engine {
             Update(context);
         }
         DrawParticles(context);
+    }
+
+    void GpuParticlePass::ReserveDeterministicSlots(RenderContext& context, std::uint32_t count) {
+        ApplyDeterministicOrderChange(context);
+        if (!m_isDeterministicOrder || count == 0) {
+            return;
+        }
+        // 頭の枠 + 1 を書く（0 は off の印）。次の頭は、生む番号の数だけ進めて枠の数で割った余り
+        const std::uint32_t ringBase = m_nextDeterministicSlot + 1;
+        m_nextDeterministicSlot = static_cast<std::uint32_t>((static_cast<std::uint64_t>(m_nextDeterministicSlot) + count) % kGpuParticleCapacity);
+        static_cast<void>(m_hits->RecordWrite(context.m_device, context.m_commandList, context.m_stateTracker, std::as_bytes(std::span(&ringBase, 1)), kHitsRingBaseOffset));
+    }
+
+    void GpuParticlePass::ApplyDeterministicOrderChange(RenderContext& context) {
+        if (m_isDeterministicOrder == m_isDeterministicOrderRequested) {
+            return;
+        }
+        m_isDeterministicOrder = m_isDeterministicOrderRequested;
+        m_nextDeterministicSlot = 0;
+        // 粒を全部空きにし（残りの秒 0）、空きの列と空きの数を Initialize と同じ値に戻す。当たりの数と生めなかった数も 0 にする。頭の枠 + 1 は、on なら 1（枠 0 から。
+        // ReserveDeterministicSlots より前の束の濡れの仕組みも、次のフレームから on と分かる）、off なら 0
+        const std::vector<std::byte> particleZeros(static_cast<std::size_t>(kGpuParticleStride) * kGpuParticleCapacity);
+        std::vector<std::uint32_t> freeList(kGpuParticleCapacity);
+        for (std::uint32_t i = 0; i < kGpuParticleCapacity; ++i) {
+            freeList[i] = kGpuParticleCapacity - 1 - i; // 番号の小さい枠から使う
+        }
+        const std::array<std::uint32_t, kHitsHeaderBytes / 4> header = { 0, 0, kGpuParticleCapacity, m_isDeterministicOrder ? 1u : 0u };
+        ResourceStateTracker& tracker = context.m_stateTracker;
+        static_cast<void>(m_particles->RecordWrite(context.m_device, context.m_commandList, tracker, particleZeros));
+        static_cast<void>(m_freeList->RecordWrite(context.m_device, context.m_commandList, tracker, std::as_bytes(std::span(freeList))));
+        static_cast<void>(m_hits->RecordWrite(context.m_device, context.m_commandList, tracker, std::as_bytes(std::span(header))));
     }
 
     void GpuParticlePass::PollHits() {
@@ -263,10 +325,48 @@ namespace Engine {
             }
             tracker.Flush(context.m_commandList);
         }
+        UpdateShadows(context);
         // 深度を解決したときは、描く先が深度の的に替わったので、場面の的を置き直す（深度を DEPTH_WRITE へ戻す）
         if (depthSource != nullptr) {
             context.BindTarget(*sceneTarget);
         }
+    }
+
+    void GpuParticlePass::UpdateShadows(RenderContext& context) {
+        m_hasShadows = false;
+        // 影線の版は、影の方式が RayTraced のフレームで、TLAS と幾何の表があるときだけ（無ければ影の絵の版。そのフレームの段は 0 個なので、雲の影だけを掛ける）
+        const bool isRayTraced = context.m_frame.m_isRayTracedShadowActive && m_shadowRtShader != nullptr && context.m_sceneAccelerationStructureSrvIndex &&
+            context.m_raytracingGeometryTableSrvIndex;
+        ID3D12PipelineState* const pipelineState = m_pipelineStates->FindOrCreateCompute(isRayTraced ? *m_shadowRtShader : *m_shadowShader);
+        if (pipelineState == nullptr) {
+            return; // Error は PipelineStateCache が出す
+        }
+        std::array<std::uint32_t, kShadowSlotCount> indices{};
+        indices[kShadowSlotParticles] = m_particles->GetUavIndex();
+        indices[kShadowSlotOutput] = m_shadows->GetUavIndex();
+        // 影の絵は ShadowPass が PS と PS の外で読む状態にしてある（ShadowPass が無いか段が 0 個のフレームは、CS が読まない）
+        indices[kShadowSlotShadowMap] = context.m_shadowMapSrvIndex.value_or(0u);
+        if (isRayTraced) {
+            indices[kShadowSlotTlas] = *context.m_sceneAccelerationStructureSrvIndex;
+            indices[kShadowSlotGeometry] = *context.m_raytracingGeometryTableSrvIndex;
+        }
+        ResourceStateTracker& tracker = context.m_stateTracker;
+        const GpuMarkerScope marker(context.m_device, context.m_commandList, L"GpuParticleShadow");
+        if (!context.BindComputePipeline(pipelineState)) {
+            return;
+        }
+        for (GpuBuffer* buffer : { m_particles.get(), m_shadows.get() }) {
+            tracker.Transition(buffer->GetTrackedResource(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+        }
+        tracker.Flush(context.m_commandList);
+        context.SetComputeIndices(indices);
+        context.DispatchCompute((kGpuParticleCapacity + kGpuParticleGroupSize - 1) / kGpuParticleGroupSize, 1, 1);
+        // 区切りの終わりにバッファを COMMON へ戻す（GpuBuffer の決まり。描く VS は COMMON のまま読む）
+        for (GpuBuffer* buffer : { m_particles.get(), m_shadows.get() }) {
+            tracker.Transition(buffer->GetTrackedResource(), D3D12_RESOURCE_STATE_COMMON);
+        }
+        tracker.Flush(context.m_commandList);
+        m_hasShadows = true;
     }
 
     void GpuParticlePass::DrawParticles(RenderContext& context) {
@@ -308,6 +408,10 @@ namespace Engine {
         constants.g_gpParticlesIndex = m_particles->GetSrvIndex();
         constants.g_gpMistScale = context.m_device.IsUnifiedMemoryArchitecture() ? kIntegratedMistScale : 1.0f;
         constants.g_gpSoftInFirstPass = IsSoftParticleEnabled(context.m_device) ? 0u : 1u;
+        if (m_hasShadows) {
+            constants.g_gpShadowIndex = m_shadows->GetSrvIndex();
+            constants.g_gpHasShadow = 1;
+        }
         if (isSoftPass && depthSource != nullptr) {
             const RenderView& view = context.GetView();
             bool isInvertible = false;

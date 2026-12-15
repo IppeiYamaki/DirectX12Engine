@@ -49,6 +49,16 @@ namespace Engine {
                                                                  ///< ENGINE_DEBUG_TOOLS のときだけある）
         std::filesystem::path m_projectCodeSourceDirectory;      ///< プロジェクトの窓が木に出す、リポジトリの Source のフォルダ（C++ のコード。ダブルクリックでエディターで開く。
                                                                  ///< 空なら根に出さない。ENGINE_DEBUG_TOOLS のときだけある。9 の段のレーン J）
+        std::filesystem::path m_componentCodeDirectory;          ///< プロジェクトの窓の「作る > C++ の Component」が雛形を書くフォルダ（例: リポジトリの Source/Game/Components。
+                                                                 ///< include の起点は m_projectCodeSourceDirectory。空なら作れない。ENGINE_DEBUG_TOOLS のときだけある。作った物の名前の C4）
+        std::filesystem::path m_componentCodeRoot;               ///< 右クリックしたフォルダに雛形を書いてよい根（例: リポジトリの Source/Game。空なら既定のフォルダだけ。E4 ⑤）
+        std::filesystem::path m_componentProjectFile;            ///< その雛形を足す .vcxproj（例: リポジトリの Game.vcxproj。隣の .filters にも足す。空なら作れない。C4）
+        std::string m_componentCategory;                         ///< その雛形の ENGINE_REGISTER_COMPONENT の分類（例: "Game"。空なら作れない。C4）
+        std::uint32_t m_scriptReloadTestFrames = 0;              ///< 確かめ用: 0 でなければ、停止の間のこのフレームの数ごとに、スクリプトを読み直す頼みを出す（Main.cpp が
+                                                                 ///< 環境変数 FW12_SCRIPT_RELOAD_FRAMES から決める。エンジン化の E4 ②。ENGINE_DEBUG_TOOLS のときだけある）
+        bool m_isScriptAutoBuildAllowed = true;                  ///< 保存したら裏で Game をビルドして差し替える形（E4 ③）を使ってよいか（false なら settings.json の debug.autoReloadScripts
+                                                                 ///< によらず使わない。Main.cpp が、環境変数 FW12_SCRIPT_AUTO_BUILD が 0 のとき・回帰テスト・読み直しの確かめのときに false にする。
+                                                                 ///< ENGINE_DEBUG_TOOLS のときだけある）
         bool m_shouldStartPlaying = false;                       ///< 起動のときに再生の状態で始めるか（false なら停止（編集）で始める。Main.cpp が環境変数 FW12_PLAY_ON_START から決める。8c-2b。
                                                                  ///< ENGINE_DEBUG_TOOLS のときだけある。Release はいつも再生）
         bool m_isGpuBasedValidationEnabled = false;              ///< D3D12 の GPU ベースの検証を有効にするか（デバッグレイヤーの上に、GPU 側でバリアと資源の状態とディスクリプタの誤りを
@@ -59,6 +69,8 @@ namespace Engine {
                                                                  ///< ENGINE_DEBUG_TOOLS のときだけある。false なら GPU ベースの検証も入らない）
         std::string m_startupSceneName;                          ///< 起動のときに開く Scene の名前（空なら Game の既定の Scene。Main.cpp が起動の引数 --scene=<名前> から
                                                                  ///< 決める。名前から Scene を引くのは Game（Application::FindStartupSceneName）。ENGINE_DEBUG_TOOLS のときだけある）
+        std::string m_startupSceneVariant;                       ///< 起動のときに開く Scene の見せ方の名前（空なら Scene の既定。Main.cpp が起動の引数
+                                                                 ///< --scene-variant=<名前> から決める。Application::FindSceneVariant。ENGINE_DEBUG_TOOLS のときだけある）
 #endif
 
         /// @brief 起動に必要な値がそろっているか。

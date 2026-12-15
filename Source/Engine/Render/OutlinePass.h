@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <memory>
 
 #include "Engine/Graphics/ConstantBuffer.h"
@@ -8,8 +9,10 @@
 #include "Engine/Render/SkinnedDrawBindings.h"
 
 namespace Engine {
+    class Material;
     class PipelineStateCache;
     class Shader;
+    class UploadRing;
 
     /// @brief 輪郭線の Material（Material::ShouldDrawOutline）を、法線の向きに押し出した殻として、表を消して描くパス。
     ///        SkyPass の後、TransparentPass の前に置く（輪郭線が空の上に、透明の物が輪郭線の上に混ざるように。標準のパスの並びと理由は StandardRenderPasses.h）。
@@ -50,6 +53,13 @@ namespace Engine {
         [[nodiscard]] bool IsDrawnInEditorView() const override { return true; }
         [[nodiscard]] bool IsReplacedByPathTrace() const override { return true; } ///< パストレースの視点では描かない（PT0）
         [[nodiscard]] RecordingBatch GetRecordingBatch() const override { return RecordingBatch::Scene; } ///< 場面の束（7d の ③）
+
+        /// @brief Material の輪郭線の定数（b3）を作る（色・太さ・平均した法線の印・光の混ぜ・画面の太さ）。速度の段（MotionVectorPass）も同じ値で殻を描く。
+        /// @param renderHeight 今の描く大きさの高さ（ピクセル。RenderContext::m_renderHeight。画面の太さの形が使う）
+        [[nodiscard]] static OutlineCB MakeOutlineConstants(const Material& material, int renderHeight);
+        /// @brief 倍率を持たない Mesh のスロット 1 に置く 1.0 を、このフレームのリングに 1 つ書く。
+        /// @return GPU の番地。リングが溢れたら 0（Error は UploadRing が出す）
+        [[nodiscard]] static std::uint64_t WriteOutlineScaleOne(UploadRing& ring);
 
     private:
         ConstantBuffer<OutlineCB> m_outlineConstants;   ///< Material ごとの輪郭線の色と太さと、平均した法線の印（b3。Material が変わったら書く）

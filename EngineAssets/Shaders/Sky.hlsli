@@ -256,6 +256,11 @@ float NextSkyRandom(inout uint h)
 }
 
 // 手続きの星。向きを立方体の 6 面の格子に分け、枡ごとに多くても 1 つの星を、枡の内側（余白の中）に置く。星は枡をはみ出さないので、隣の枡を見なくてよい
+// 星のまたたきの時間。パストレース（PathTraceCS.hlsl）は FrameBuffer（b0）を持たないので、読み込む前に 0 などを定義する
+#ifndef SKY_STAR_TIME
+#define SKY_STAR_TIME g_time
+#endif
+
 float3 EvaluateSkyStars(float3 ray, float pixelAngle)
 {
     // 天の北極のまわりに回す（Rodrigues の式）
@@ -318,7 +323,7 @@ float3 EvaluateSkyStars(float3 ray, float pixelAngle)
     const float3 tint = lerp(float3(1.0f, 0.82f, 0.66f), float3(0.74f, 0.85f, 1.0f), temperature);
     // ほんの少しのきらめき
     const float speed = 1.5f + 3.0f * NextSkyRandom(h);
-    const float twinkle = 1.0f + 0.14f * sin(g_time * speed + 6.2831853f * NextSkyRandom(h));
+    const float twinkle = 1.0f + 0.14f * sin(SKY_STAR_TIME * speed + 6.2831853f * NextSkyRandom(h));
     return tint * (brightness * shape * twinkle);
 }
 

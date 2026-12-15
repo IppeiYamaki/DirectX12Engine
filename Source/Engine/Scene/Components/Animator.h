@@ -155,6 +155,11 @@ namespace Engine {
         /// @note  列の場所が変わるのは SetSkeleton のときだけ（LateUpdate は中身だけを書き直す）。
         [[nodiscard]] std::span<const Vector4> GetSkinRows() const { return m_skinRows; }
 
+        /// @brief 前のフレームのスキンの行（モーションベクトル。TAA の t2-5。このフレームの LateUpdate の頭で、書き直す前の行を写した物。数は GetSkinRows と同じ）。
+        ///        このフレームと前のフレームの両方で LateUpdate を回していなければ（初めのフレーム、止めている間、骨の表を替えた後）空。MeshRenderer が
+        ///        RenderItem::m_previousSkinRows に貸す。
+        [[nodiscard]] std::span<const Vector4> GetPreviousSkinRows() const;
+
         /// @brief モーフの表を付け替え、全部の重みを 0 にして、頂点モーフの差分の列を作り直す（全部 0）。覚えている材質の元の値は、
         ///        前に効いていた Material に書き戻す。nullptr で外す（モーフ 0 個。差分の列も無い）。モーションを付けていれば、モーフのトラックを
         ///        新しい表に結びつけ直し、次の LateUpdate で置き直す（時刻と再生の状態はそのまま。前の表の番号は使わない）。
@@ -745,6 +750,9 @@ namespace Engine {
         std::shared_ptr<const ModelSkeleton> m_skeleton;                                                              ///< 骨の表（Mesh と共有する資産。CPP-OWN-002）
         ModelPose m_pose;                                                                                             ///< 骨ごとのポーズと、モデルの空間の行列
         std::vector<Vector4> m_skinRows;                                                                              ///< スキンの行（骨の数 × 3。作り直すのは SetSkeleton だけ）
+        std::vector<Vector4> m_previousSkinRows; ///< 前のフレームのスキンの行（LateUpdate の頭で m_skinRows を写す。TAA の t2-5）
+        std::uint64_t m_previousSkinRowsFrame = 0; ///< m_previousSkinRows を写したフレーム（Time::GetFrameCount + 1。0 は写した事が無い）
+        bool m_hasPreviousSkinRows = false;        ///< m_previousSkinRows が、写したフレームの 1 つ前のフレームの行か（前のフレームにも写していたか）
         bool m_isPoseDirty = false;                                                                                   ///< ポーズが変わり、次の LateUpdate で計算し直すか
         MotionLayer m_motion;                                                                                         ///< 今のモーションの再生の状態（混ぜている間は次のモーション）
         MotionLayer m_crossFadeSource;                                                                                ///< 混ぜている間の前のモーション（割り込みの後と、混ぜていない間は m_clip が nullptr）

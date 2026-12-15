@@ -7,6 +7,7 @@
 
 #include "Engine/Graphics/Material.h"
 #include "Engine/Graphics/Mesh.h"
+#include "Engine/Platform/Time.h"
 #include "Engine/Render/RenderQueue.h"
 #include "Engine/Scene/Components/Animator.h"
 #include "Engine/Scene/Components/LodGroup.h"
@@ -134,6 +135,14 @@ namespace Engine {
         }
         RenderItem item;
         item.m_world = world;
+        // 前のフレームのワールド行列（モーションベクトル。TAA の t1）: 1 つ前のフレームに積んでいれば、その時の行列。同じフレームに 2 回目なら、1 回目と同じ値。
+        // 続いて積んでいなければ（最初のフレーム、隠していた後）、今の行列（物の動きは 0）。番号は 0 を「無し」に使うので + 1 する
+        const std::uint64_t submitFrame = Time::GetFrameCount() + 1;
+        if (m_lastSubmitFrame != submitFrame) {
+            m_previousWorld = m_lastSubmitFrame != 0 && m_lastSubmitFrame + 1 == submitFrame ? m_lastSubmittedWorld : world;
+            m_lastSubmittedWorld = world;
+            m_lastSubmitFrame = submitFrame;
+        }
         // 濡れ（自分か一番近い祖先の Wetness の値。無ければ 0。濡れの仕組みの wt0）
         item.m_wetness = Wetness::FindWetnessFor(GetGameObject());
         // 頂点の水（同じ GameObject の流れが on の Wetness。描く段の Mesh が流れの Mesh と同じときだけ使う。濡れの仕組みの wt2）
@@ -163,6 +172,10 @@ namespace Engine {
                 item.m_morphOffsets = animator->FindMorphOffsetStream();
             }
         }
+        // 前のフレームの動き（前の world と前のスキンの行。モーションベクトル。TAA の t1・t2-5）は、頼まれたフレームだけ、要求でなくキューの列に積む（DOD-2 の ⑭b）。
+        // 段とサブメッシュの要求は、同じ番号を持つ
+        const std::span<const Vector4> previousSkinRows = animator != nullptr ? animator->GetPreviousSkinRows() : std::span<const Vector4>{};
+        item.m_previousMotionSlot = queue.AddPreviousMotion(RenderQueue::PreviousMotion{ m_previousWorld, previousSkinRows });
         for (std::size_t levelIndex = 0; levelIndex < levelCount; ++levelIndex) {
             const LodDrawLevel& level = levels[levelIndex];
             item.m_mesh = level.m_mesh;

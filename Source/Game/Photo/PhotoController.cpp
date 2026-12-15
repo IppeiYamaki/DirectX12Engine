@@ -3,6 +3,7 @@
 #include <cstddef>
 
 #include "Engine/Core/Application.h"
+#include "Engine/Render/RenderFrame.h"
 #include "Engine/Render/RenderSystem.h"
 #include "Engine/Scene/SceneManager.h"
 #include "Engine/Scene/World.h"
@@ -137,6 +138,24 @@ void PhotoController::ApplyRenderOverrides(Engine::Application& application, con
         renderSystem.SetFrustumCullingEnabled(*m_savedFrustumCulling);
         m_savedFrustumCulling.reset();
     }
+
+#if ENGINE_DEBUG_TOOLS
+    // パストレースの視点（材質の表示と同じく、撮影の Scene の値が変わったときだけ入れる。使えない GPU では RenderSystem が std::nullopt のままにする）
+    if (overrides.m_isPathTraced.has_value()) {
+        if (!m_savedPathTracedView.has_value()) {
+            m_savedPathTracedView = renderSystem.GetPathTracedView();
+        }
+        if (m_appliedPathTraced != overrides.m_isPathTraced) {
+            renderSystem.SetPathTracedView(*overrides.m_isPathTraced ? std::optional<Engine::RenderViewId>(Engine::RenderViewId::Main) : std::nullopt);
+            m_appliedPathTraced = overrides.m_isPathTraced;
+        }
+    }
+    else if (m_savedPathTracedView.has_value()) {
+        renderSystem.SetPathTracedView(*m_savedPathTracedView);
+        m_savedPathTracedView.reset();
+        m_appliedPathTraced.reset();
+    }
+#endif
 
     // LOD の偏り（終了時に settings.json の graphics.lodBias に残るので、撮影の Scene を出るときと保存の前に戻す）
     if (overrides.m_lodBias.has_value()) {

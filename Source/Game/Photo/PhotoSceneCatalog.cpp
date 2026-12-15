@@ -24,8 +24,10 @@
 #include "Game/Scenes/Demo/DemoMsaaScene.h"
 #include "Game/Scenes/Demo/DemoOutlineScene.h"
 #include "Game/Scenes/Demo/DemoPathTraceReferenceScene.h"
+#include "Game/Scenes/Demo/DemoPathTraceRoomScene.h"
 #include "Game/Scenes/Demo/DemoPbrScene.h"
 #include "Game/Scenes/Demo/DemoPhysicsScene.h"
+#include "Game/Scenes/Demo/DemoPunctualShadowScene.h"
 #include "Game/Scenes/Demo/DemoSakuraScene.h"
 #include "Game/Scenes/Demo/DemoRayShadowScene.h"
 #include "Game/Scenes/Demo/DemoRecordingScene.h"
@@ -61,6 +63,8 @@ namespace {
         PhotoSceneInfo{ PhotoSceneId::Wetness, "DemoWetnessScene", "Source/Game/Scenes/Demo/DemoWetnessScene.h" },
         PhotoSceneInfo{ PhotoSceneId::Occlusion, "DemoOcclusionScene", "Source/Game/Scenes/Demo/DemoOcclusionScene.h" },
         PhotoSceneInfo{ PhotoSceneId::Fire, "DemoFireScene", "Source/Game/Scenes/Demo/DemoFireScene.h" },
+        PhotoSceneInfo{ PhotoSceneId::PathTraceRoom, "DemoPathTraceRoomScene", "Source/Game/Scenes/Demo/DemoPathTraceRoomScene.h" },
+        PhotoSceneInfo{ PhotoSceneId::PunctualShadow, "DemoPunctualShadowScene", "Source/Game/Scenes/Demo/DemoPunctualShadowScene.h" },
     };
 } // namespace
 
@@ -120,6 +124,10 @@ std::unique_ptr<Engine::Scene> CreatePhotoScene(PhotoSceneId id, const PhotoCont
         return std::make_unique<DemoWetnessScene>(context);
     case PhotoSceneId::Fire:
         return std::make_unique<DemoFireScene>(context);
+    case PhotoSceneId::PathTraceRoom:
+        return std::make_unique<DemoPathTraceRoomScene>(context);
+    case PhotoSceneId::PunctualShadow:
+        return std::make_unique<DemoPunctualShadowScene>(context);
     default:
         break;
     }

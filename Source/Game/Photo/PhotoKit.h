@@ -27,6 +27,8 @@ struct PhotoMeshes {
 
 struct PhotoSakuraAssets;
 struct PhotoWaterAssets;
+struct RenderBaselineTerrainAssets;
+struct TreeShadowTestTrees;
 
 /// @brief 撮影用の Scene の材料（形の Mesh、標準の Lit・Toon・Pbr のシェーダー、UI の字体）。GameMain が持ち、撮影の Scene に借用で渡す。
 struct PhotoKit {
@@ -38,10 +40,16 @@ struct PhotoKit {
     std::shared_ptr<Engine::Shader> m_terrainShader;         ///< 標準の Terrain のシェーダー（地形の層を混ぜる。桜とたき火の Scene）
     std::shared_ptr<Engine::Shader> m_mtoonShader;           ///< 標準の MToon のシェーダー（VRM の人形。人形の Scene）
     /// 桜とたき火の Scene の地形・桜・草木を返す（初めて呼んだときに 1 回だけ作る。Debug で数十秒かかるので起動では作らない。作れなければ nullptr で、Scene は平らな
-    /// 仮の地面で描く）。GameMain が Debug でだけ入れる。Scene の OnLoad（フレームの外）から呼ぶ
+    /// 仮の地面で描く）。GameMain がどの構成でも入れる（Release では数秒）。Scene の OnLoad（フレームの外）から呼ぶ
     std::function<std::shared_ptr<const PhotoSakuraAssets>()> m_loadSakuraAssets;
     /// 水面と滝の Scene の地形・小川・滝を返す（m_loadSakuraAssets と同じ形。初めて呼んだときに 1 回だけ作る。作れなければ nullptr）
     std::function<std::shared_ptr<const PhotoWaterAssets>()> m_loadWaterAssets;
+    /// 木の影のテストの Scene（TreeShadowTestScene）の木の形を返す（m_loadSakuraAssets と同じ形。初めて呼んだときに 1 回だけ作る。作れなければ nullptr）。
+    /// Release でも重さを測るので、GameMain がどの構成でも入れる（T1）
+    std::function<std::shared_ptr<const TreeShadowTestTrees>()> m_loadTreeShadowTrees;
+    /// 描画の基準の場面（RenderBaselineTestScene）の地形の視点の地形・小川・草木を返す（m_loadSakuraAssets と同じ形。初めて呼んだときに 1 回だけ作る。
+    /// 作れなければ nullptr）。Release でも基準の絵を撮るので、GameMain がどの構成でも入れる
+    std::function<std::shared_ptr<const RenderBaselineTerrainAssets>()> m_loadRenderBaselineTerrain;
 };
 
 /// @brief 撮影用の形の Mesh を作る。

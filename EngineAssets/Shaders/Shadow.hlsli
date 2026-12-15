@@ -1,8 +1,8 @@
 // 影を受ける側の関数（Lit・Toon・Pbr・MToon のピクセルシェーダーが include する）。ShadowPass がテクスチャの番号 4 に置いた影の絵（段ごとの枠を並べた深度のアトラス）を、
 // s2 の比べるサンプラーで読み、光が当たる割合（0〜1）を返す。値と行列は FrameBuffer（b0）の g_shadow*、受ける印は物の表（Common.hlsli の LoadObjectReceiveShadows。描く要求ごとの値。DOD-1 の ③）。
 // 関数は途中で return しない（FXC の頃からの書き方。fxc が、途中の return の後の変数を「初期化していないかもしれない」と警告した X4000 のため）。
-// ENGINE_RAY_TRACED_SHADOW が 1（LitRtShadowPS.hlsl、ToonRtShadowPS.hlsl、PbrRtShadowPS.hlsl）なら、影の絵を読まず、平行光源の向きへの影線を RayQuery で場面の TLAS に
-// 問い合わせる（7c。影の距離、強さ、薄め方はシャドウマップと同じ）。RayQuery の命令を含むので、その版は DXR の段 1.1 以上の GPU でだけ PSO を作る。
+// ENGINE_RAY_TRACED_SHADOW が 1（LitRtShadowPS.hlsl、ToonRtShadowPS.hlsl、PbrRtShadowPS.hlsl）なら、平行光源の向きへの影線を RayQuery で場面の TLAS に
+// 問い合わせる（7c。影の距離、強さ、薄め方はシャドウマップと同じ）。TLAS に入らない草木の影は、草木だけを描いた影の絵を重ねる（T1 の形 M。g_vegetationShadow*）。RayQuery の命令を含むので、その版は DXR の段 1.1 以上の GPU でだけ PSO を作る。
 #ifndef ENGINE_SHADOW_HLSLI
 #define ENGINE_SHADOW_HLSLI
 
@@ -12,6 +12,21 @@
 
 #include "Common.hlsli"
 #include "CloudShadow.hlsli"
+
+// 影の資源の引き方。描く PS はフレームの番号（b9 と b1）で引く。標準の計算のルートシグネチャで影を引く CS（GpuParticleShadowCS）は、
+// include の前に自分の資源の番号で引く形を #define する（b9・b1 と比べるサンプラー s2 は、計算のルートシグネチャに無いため）
+#ifndef SHADOW_SAMPLE_COMPARE
+#define SHADOW_SAMPLE_COMPARE(uv, depth) GetShadowMap().SampleCmpLevelZero(g_ShadowComparisonSampler, uv, depth)
+#endif
+#ifndef SHADOW_SCENE_TLAS
+#define SHADOW_SCENE_TLAS GetSceneAccelerationStructure()
+#endif
+#ifndef SHADOW_GEOMETRY_TABLE
+#define SHADOW_GEOMETRY_TABLE GetRaytracingGeometryTable()
+#endif
+#ifndef SHADOW_RECEIVES
+#define SHADOW_RECEIVES LoadObjectReceiveShadows()
+#endif
 
 static const float SHADOW_ATLAS_SIZE = 2048.0f;        // 影の絵の 1 辺の画素の数（C++ の kShadowAtlasSize）
 static const uint SHADOW_ATLAS_TILES_PER_ROW = 2;      // 1 行に並べる段の枠の数（C++ の kShadowAtlasTilesPerRow）
@@ -46,7 +61,7 @@ float SampleShadowCascadePS(uint cascade, float3 worldPosition, float3 worldNorm
             [unroll]
             for (int x = -1; x <= 1; ++x)
             {
-                sum += GetShadowMap().SampleCmpLevelZero(g_ShadowComparisonSampler, atlasUv + float2(x, y) * texel, depth);
+                sum += SHADOW_SAMPLE_COMPARE(atlasUv + float2(x, y) * texel, depth);
             }
         }
         lit = sum / 9.0f;
@@ -60,19 +75,41 @@ float GetViewDepthPS(float3 worldPosition)
     return mul(float4(worldPosition, 1.0f), g_view).z;
 }
 
-// ビューの深さを受け持つ段（受け持ちの終わりがその深さ以上の、最初の段。最後の段は、影の距離まで受け持つ）
-uint GetShadowCascadePS(float viewDepth)
+// ビューの深さを受け持つ段（cascadeCount 個の段のうち、受け持ちの終わりがその深さ以上の、最初の段。最後の段は、影の距離まで受け持つ）
+uint GetShadowCascadeForCountPS(float viewDepth, uint cascadeCount)
 {
     uint cascade = 0;
     [unroll]
     for (uint i = 0; i + 1 < SHADOW_MAX_CASCADES; ++i)
     {
-        if (i + 1 < g_shadowCascadeCount && viewDepth > g_shadowCascadeSplits[i])
+        if (i + 1 < cascadeCount && viewDepth > g_shadowCascadeSplits[i])
         {
             cascade = i + 1;
         }
     }
     return cascade;
+}
+
+// 影の絵の段（g_shadowCascadeCount 個）のうち、ビューの深さを受け持つ段
+uint GetShadowCascadePS(float viewDepth)
+{
+    return GetShadowCascadeForCountPS(viewDepth, g_shadowCascadeCount);
+}
+
+// cascadeCount 個の段の影の絵から、光が当たる割合（0〜1）を読む。段の終わりの近くは、次の段と混ぜる（normal は長さ 1）
+float SampleShadowCascadesPS(float3 worldPosition, float3 normal, float viewDepth, uint cascadeCount)
+{
+    const uint cascade = GetShadowCascadeForCountPS(viewDepth, cascadeCount);
+    float lit = SampleShadowCascadePS(cascade, worldPosition, normal);
+    const float cascadeEnd = g_shadowCascadeSplits[cascade];
+    const float cascadeStart = cascade > 0 ? g_shadowCascadeSplits[cascade - 1] : 0.0f;
+    const float blendStart = cascadeEnd - (cascadeEnd - cascadeStart) * SHADOW_CASCADE_BLEND_RATIO;
+    if (cascade + 1 < cascadeCount && viewDepth > blendStart)
+    {
+        const float nextLit = SampleShadowCascadePS(cascade + 1, worldPosition, normal);
+        lit = lerp(lit, nextLit, saturate((viewDepth - blendStart) / (cascadeEnd - blendStart)));
+    }
+    return lit;
 }
 
 #if ENGINE_RAY_TRACED_SHADOW
@@ -90,8 +127,8 @@ static const uint VERTEX_TEXCOORD_OFFSET = 24;              // 頂点の中の U
 // 表の番号と三角形ごとの番号は、描く物ごとに揃わないので、テクスチャとバッファの番号を NonUniformResourceIndex で包む
 bool IsShadowCandidateHitPS(uint entryIndex, uint primitiveIndex, float2 barycentrics)
 {
-    const uint4 entry = GetRaytracingGeometryTable().Load4(entryIndex * RAYTRACING_GEOMETRY_ENTRY_SIZE);
-    const uint4 entryValues = GetRaytracingGeometryTable().Load4(entryIndex * RAYTRACING_GEOMETRY_ENTRY_SIZE + 16);
+    const uint4 entry = SHADOW_GEOMETRY_TABLE.Load4(entryIndex * RAYTRACING_GEOMETRY_ENTRY_SIZE);
+    const uint4 entryValues = SHADOW_GEOMETRY_TABLE.Load4(entryIndex * RAYTRACING_GEOMETRY_ENTRY_SIZE + 16);
     // entry: x 種類、y 基本色のテクスチャの番号、z 頂点の生の SRV の番号、w インデックスの生の SRV の番号
     // entryValues: x 最初のインデックス、y 基本色のアルファ、z 切り抜きの境目
     bool isHit = entry.x == RAYTRACING_GEOMETRY_OPAQUE;
@@ -126,7 +163,7 @@ float TraceShadowRayPS(float3 worldPosition, float3 worldNormal, float viewDepth
     // 幾何の表で当たりにするかを決める（DXR の専用のパイプラインの any hit のシェーダーに当たる所）
     RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> query;
     // マスクは影を落とす物（RaytracingScene が、影を落とす印の物のインスタンスにだけ立てる。影を落とさない物は、遮蔽（AO）の光線にだけ当たる。7c-2）
-    query.TraceRayInline(GetSceneAccelerationStructure(), RAY_FLAG_NONE, RAYTRACING_INSTANCE_MASK_SHADOW, ray);
+    query.TraceRayInline(SHADOW_SCENE_TLAS, RAY_FLAG_NONE, RAYTRACING_INSTANCE_MASK_SHADOW, ray);
     while (query.Proceed())
     {
         if (query.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE)
@@ -148,25 +185,24 @@ float ComputeShadowPS(float3 worldPosition, float3 worldNormal)
     float result = 1.0f;
     const float viewDepth = GetViewDepthPS(worldPosition);
 #if ENGINE_RAY_TRACED_SHADOW
-    // レイの影: 段は使わない（C++ は、影を落とす光があるときだけこの版を使う）。影の距離の中だけ影線を飛ばす
-    if (LoadObjectReceiveShadows() != 0.0f && viewDepth < g_shadowDistance)
+    // レイの影: 影の絵の段は使わない（C++ は、影を落とす光があるときだけこの版を使う）。影の距離の中だけ影線を飛ばす
+    if (SHADOW_RECEIVES != 0.0f && viewDepth < g_shadowDistance)
     {
-        float lit = TraceShadowRayPS(worldPosition, normalize(worldNormal), viewDepth);
-#else
-    if (g_shadowCascadeCount != 0 && LoadObjectReceiveShadows() != 0.0f && viewDepth < g_shadowDistance)
-    {
-        const uint cascade = GetShadowCascadePS(viewDepth);
         const float3 normal = normalize(worldNormal);
-        float lit = SampleShadowCascadePS(cascade, worldPosition, normal);
-        // 段の終わりの近くは、次の段と混ぜる
-        const float cascadeEnd = g_shadowCascadeSplits[cascade];
-        const float cascadeStart = cascade > 0 ? g_shadowCascadeSplits[cascade - 1] : 0.0f;
-        const float blendStart = cascadeEnd - (cascadeEnd - cascadeStart) * SHADOW_CASCADE_BLEND_RATIO;
-        if (cascade + 1 < g_shadowCascadeCount && viewDepth > blendStart)
+        float lit = TraceShadowRayPS(worldPosition, normal, viewDepth);
+        // 草木の影（T1 の形 M）: 影を落とす草木だけを描いた影の絵を、草木の影の距離の中で掛ける（レイが当たって影の画素は読まない。
+        // 草木の段が 0 個のフレームは読まず、値を変えない）。距離の最後の 1 割で薄める
+        if (lit > 0.0f && g_vegetationShadowCascadeCount != 0 && viewDepth < g_vegetationShadowDistance)
         {
-            const float nextLit = SampleShadowCascadePS(cascade + 1, worldPosition, normal);
-            lit = lerp(lit, nextLit, saturate((viewDepth - blendStart) / (cascadeEnd - blendStart)));
+            float vegetationLit = SampleShadowCascadesPS(worldPosition, normal, viewDepth, g_vegetationShadowCascadeCount);
+            const float vegetationFadeStart = g_vegetationShadowDistance * (1.0f - SHADOW_DISTANCE_FADE_RATIO);
+            vegetationLit = lerp(vegetationLit, 1.0f, saturate((viewDepth - vegetationFadeStart) / (g_vegetationShadowDistance - vegetationFadeStart)));
+            lit *= vegetationLit;
         }
+#else
+    if (g_shadowCascadeCount != 0 && SHADOW_RECEIVES != 0.0f && viewDepth < g_shadowDistance)
+    {
+        float lit = SampleShadowCascadesPS(worldPosition, normalize(worldNormal), viewDepth, g_shadowCascadeCount);
 #endif
         // 影の距離の最後の近くは、影を薄める（急に消えないように）
         const float fadeStart = g_shadowDistance * (1.0f - SHADOW_DISTANCE_FADE_RATIO);
@@ -174,7 +210,7 @@ float ComputeShadowPS(float3 worldPosition, float3 worldNormal)
         result = lerp(1.0f, lit, g_shadowStrength);
     }
     // 雲の影（9e2w の b③。影を受ける物にだけ。影の距離の外にも掛ける。雲なしなら 1 を掛けて値を変えない）
-    if (LoadObjectReceiveShadows() != 0.0f)
+    if (SHADOW_RECEIVES != 0.0f)
     {
         result *= ComputeCloudShadowPS(worldPosition);
     }

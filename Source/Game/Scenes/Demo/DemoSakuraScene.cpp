@@ -54,12 +54,21 @@ namespace {
     constexpr std::array<float, 3> kFarLodDistances = { 220.0f, 420.0f, 700.0f };
     /// @brief カメラの遠い面（m。遠くの山並みまで入れる）。
     constexpr float kFarClip = 2500.0f;
+    /// @brief この場面の MSAA の数（草と森の切り抜きの縁の重さを下げるため、4 から 2 にした。2026-12-11）。
+    constexpr std::uint32_t kMsaaSampleCount = 2;
     /// @brief 草の色（草木の標準のシェーダーの基本色）と、描く距離（m）。
     const Engine::Vector4 kGrassColor(0.42f, 0.62f, 0.22f, 1.0f);
-    const Engine::Vector3 kMeadowColor(0.20f, 0.31f, 0.10f);
+    // 草の下の地面（間引いて地面が見える所で、草の見た目の色に近いように、2026-12-11 に暗く・緑に寄せた。前は 0.20, 0.31, 0.10）
+    const Engine::Vector3 kMeadowColor(0.14f, 0.23f, 0.075f);
     const Engine::Vector3 kFarMeadowColor(0.12f, 0.20f, 0.07f); // 遠くの草地（低い角度の照り返しで白くならないように暗くする）
-    constexpr float kGrassMaxDistance = 115.0f;
-    constexpr float kGrassLodDistance = 16.0f;
+    constexpr float kGrassLodDistance = 8.0f; // 草を軽い形に替える距離（2026-12-11 に 16 m から縮めた）
+    // 草木の重さの値（2026-12-11 に軽くし、草は近くから間引くようにした。前の値は、草が描く距離 115 m・間引きなし、森が LOD の距離 110/260 m・3 段。インスペクターの草木の欄で変えて比べられる）
+    /// @brief 草の描く距離（m）と、遠くほど本数を減らす間引き（始める距離、終わる距離、終わりより先に残る割合）。
+    constexpr float kGrassMaxDistance = 70.0f;
+    constexpr Engine::VegetationThinning kGrassThinning{ 8.0f, 50.0f, 0.2f };
+    /// @brief 山の森の LOD の段を下げる距離（m。段 0→1、1→2、2→3）と描く距離（m）。
+    constexpr std::array<float, 3> kForestLodDistances = { 40.0f, 120.0f, 300.0f };
+    constexpr float kForestMaxDistance = 1400.0f;
     /// @brief 太陽の円の大きさと集まり（実物に近い小さな円。にじみはブルームに任せる。段 5 の U2）と、霞の距離の倍率（遠い山ほど青く薄く。U1）。
     constexpr float kSunSize = 0.012f;
     constexpr float kSunSizeConvergence = 9.0f;
@@ -158,6 +167,12 @@ namespace {
 DemoSakuraScene::DemoSakuraScene(const PhotoContext& context)
     : PhotoScene(PhotoSceneId::Sakura, context, L"桜とたき火（土の開けた所の桜、散る花びら、たき火、草、山）",
           L"1: 時間（昼・夕方・流れる（1 日 4 分））　2: 花びら（なし・ふつう・多い）　3: 風（なし・弱い・強い）　4: レイの影 ⇄ シャドウマップ") {}
+
+PhotoRenderOverrides DemoSakuraScene::GetRenderOverrides() const {
+    PhotoRenderOverrides overrides;
+    overrides.m_msaaSampleCount = kMsaaSampleCount;
+    return overrides;
+}
 
 void DemoSakuraScene::BuildScene() {
     Engine::LightComponent& sun = CreateSun(ComputeSunlightDirection(kDaySunElevation, kDaySunAzimuth), kDaySunIntensity);
@@ -274,19 +289,18 @@ void DemoSakuraScene::CreateTerrainAndTree(const PhotoSakuraAssets& sakura) {
 
     // 草木の型を 1 つ足す（Material のシェーダーは使われず、値とテクスチャだけが効く）
     const auto addPlants = [](Engine::VegetationComponent& plants, const PhotoSakuraPlantType& source, std::shared_ptr<Engine::Material> material,
-                               const std::array<float, 2>& lodDistances, float maxDistance) {
+                               const std::array<float, 3>& lodDistances, float maxDistance, const Engine::VegetationThinning& thinning = {}) {
         Engine::VegetationMeshTypeDesc desc;
-        for (const std::array<std::shared_ptr<Engine::Mesh>, 3>& lods : source.m_variants) {
+        for (const PhotoSakuraLodMeshes& lods : source.m_variants) {
             Engine::VegetationMeshVariant& variant = desc.m_variants.emplace_back();
             for (std::uint32_t lod = 0; lod < source.m_lodCount; ++lod) {
                 variant.m_lodMeshes[lod] = lods[lod];
             }
         }
         desc.m_lodCount = source.m_lodCount;
-        desc.m_lodDistances[0] = lodDistances[0];
-        desc.m_lodDistances[1] = lodDistances[1];
-        desc.m_lodDistances[2] = lodDistances[1] + 1.0f;
+        desc.m_lodDistances = lodDistances;
         desc.m_maxDistance = maxDistance;
+        desc.m_thinning = thinning;
         desc.m_material = std::move(material);
         if (const std::optional<std::uint32_t> type = plants.AddMeshType(desc)) {
             plants.SetInstances(*type, source.m_instances);
@@ -309,14 +323,14 @@ void DemoSakuraScene::CreateTerrainAndTree(const PhotoSakuraAssets& sakura) {
         material->SetDoubleSided(true);
         return material;
     };
-    addPlants(nearPlants, sakura.m_tallGrass, makeGrass(kGrassColor), { kGrassLodDistance, 80.0f }, kGrassMaxDistance);
-    addPlants(nearPlants, sakura.m_shortGrass, makeGrass(Engine::Vector4(0.50f, 0.68f, 0.26f, 1.0f)), { kGrassLodDistance, 80.0f }, kGrassMaxDistance);
+    addPlants(nearPlants, sakura.m_tallGrass, makeGrass(kGrassColor), { kGrassLodDistance, 80.0f, 81.0f }, kGrassMaxDistance, kGrassThinning);
+    addPlants(nearPlants, sakura.m_shortGrass, makeGrass(Engine::Vector4(0.50f, 0.68f, 0.26f, 1.0f)), { kGrassLodDistance, 80.0f, 81.0f }, kGrassMaxDistance, kGrassThinning);
     auto rockMaterial = MakePbr(Engine::Vector4(0.62f, 0.60f, 0.56f, 1.0f), 0.0f, 0.9f);
     rockMaterial->SetBaseColorTexture(assets.LoadTexture(kRockBaseColorPath));
-    addPlants(nearPlants, sakura.m_rocks, std::move(rockMaterial), { 40.0f, 80.0f }, 60.0f);
+    addPlants(nearPlants, sakura.m_rocks, std::move(rockMaterial), { 40.0f, 80.0f, 81.0f }, 60.0f);
     // 地面の花びらは、強い日差しで白く飛ばないように、木の花より少し暗くする
-    addPlants(nearPlants, sakura.m_petals, makeCutout(Engine::Vector4(0.80f, 0.72f, 0.68f, 1.0f), kPetalTexturePath, 0.7f), { 40.0f, 80.0f }, 45.0f);
-    for (const std::array<std::shared_ptr<Engine::Mesh>, 3>& lods : sakura.m_rocks.m_variants) {
+    addPlants(nearPlants, sakura.m_petals, makeCutout(Engine::Vector4(0.80f, 0.72f, 0.68f, 1.0f), kPetalTexturePath, 0.7f), { 40.0f, 80.0f, 81.0f }, 45.0f);
+    for (const PhotoSakuraLodMeshes& lods : sakura.m_rocks.m_variants) {
         m_stoneMeshes.push_back(lods[0]);
     }
 
@@ -324,8 +338,8 @@ void DemoSakuraScene::CreateTerrainAndTree(const PhotoSakuraAssets& sakura) {
     Engine::GameObject& forestObject = CreateObject("Forest");
     forestObject.GetTransform().SetParent(&farTerrain.GetTransform(), false);
     Engine::VegetationComponent& forest = forestObject.AddComponent<Engine::VegetationComponent>();
-    addPlants(forest, sakura.m_forestBark, MakePbr(Engine::Vector4(0.20f, 0.15f, 0.11f, 1.0f), 0.0f, 0.9f), { 110.0f, 260.0f }, 1400.0f);
-    addPlants(forest, sakura.m_forestLeaves, makeCutout(Engine::Vector4(0.62f, 0.78f, 0.55f, 1.0f), kLeafTexturePath, 0.75f), { 110.0f, 260.0f }, 1400.0f);
+    addPlants(forest, sakura.m_forestBark, MakePbr(Engine::Vector4(0.20f, 0.15f, 0.11f, 1.0f), 0.0f, 0.9f), kForestLodDistances, kForestMaxDistance);
+    addPlants(forest, sakura.m_forestLeaves, makeCutout(Engine::Vector4(0.62f, 0.78f, 0.55f, 1.0f), kLeafTexturePath, 0.75f), kForestLodDistances, kForestMaxDistance);
 
     // 桜（レーン N の手続き生成の木。サブメッシュ 0 は樹皮（自作の色と法線の絵）、1 は花の板（花の塊の絵を切り抜きと両面で貼る））
     auto barkMaterial = MakePbr(kBarkColor, 0.0f, 1.0f);

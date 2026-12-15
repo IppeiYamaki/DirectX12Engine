@@ -14,6 +14,8 @@ namespace Engine {
     ///        その後の m_measureFrames、撮るフレーム（m_shots）は計測の後（m_warmUpFrames + m_measureFrames 以上）だけ置ける（撮る分を計測に入れない）。
     struct RegressionCase {
         std::string m_scene;                      ///< 最初の Scene の名前（Game が名前から作る。見本は DemoScene と撮影用の Demo<名前>Scene）
+        std::string m_variant;                    ///< 最初の Scene の見せ方の名前（任意。空なら Scene の既定。名前から見せ方を引くのは Game の Scene。描画の基準の
+                                                  ///< RenderBaselineTestScene の視点など）
         int m_width = 1280;                       ///< 窓のクライアント領域の幅（画素）
         int m_height = 720;                       ///< 同じく高さ
         std::uint32_t m_msaaSampleCount = 4;      ///< 場面の的の MSAA のサンプルの数（GPU が扱えなければ下がる。実際の数は run.json に書く）

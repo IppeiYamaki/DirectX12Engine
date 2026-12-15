@@ -106,6 +106,15 @@ namespace Engine {
         m_shadowDistance = distance;
     }
 
+    void LightComponent::SetVegetationShadowDistance(float distance) {
+        const bool isUsable = std::isfinite(distance) && distance >= 0.0f;
+        ENGINE_ASSERT(isUsable, "A vegetation shadow distance must be finite and 0 or more.");
+        if (!isUsable) {
+            return;
+        }
+        m_vegetationShadowDistance = distance;
+    }
+
     void LightComponent::SetShadowStrength(float strength) {
         const bool isUsable = std::isfinite(strength) && strength >= 0.0f && strength <= 1.0f;
         ENGINE_ASSERT(isUsable, "A shadow strength must be 0 to 1.");
@@ -152,6 +161,7 @@ namespace Engine {
         light.m_ambientColor = { ambientColor.x, ambientColor.y, ambientColor.z, 1.0f };
         light.m_shouldCastShadows = m_isShadowCastingEnabled;
         light.m_shadowDistance = m_shadowDistance;
+        light.m_vegetationShadowDistance = m_vegetationShadowDistance;
         light.m_shadowStrength = m_shadowStrength;
         light.m_shadowCascadeCount = m_shadowCascadeCount;
         light.m_shadowDepthBias = m_shadowDepthBias;
@@ -230,6 +240,12 @@ namespace Engine {
             .Label("影の距離", "Shadow distance")
             .Speed(kShadowDistanceDragSpeed)
             .DragRange(kMinDebugShadowDistance, kMaxDebugShadowDistance).MinExclusive(0.0)
+            .VisibleIf(isDirectional);
+        // 0 は「影の距離と同じ」（レイの影のフレームだけ使う。T1 の形 M）
+        ENGINE_PROPERTY(t, "vegetationShadowDistance", GetVegetationShadowDistance, SetVegetationShadowDistance)
+            .Label("草木の影の距離", "Vegetation shadow distance")
+            .Speed(kShadowDistanceDragSpeed)
+            .DragRange(0.0, kMaxDebugShadowDistance)
             .VisibleIf(isDirectional);
         ENGINE_PROPERTY(t, "shadowStrength", GetShadowStrength, SetShadowStrength)
             .Label("影の強さ", "Shadow strength")

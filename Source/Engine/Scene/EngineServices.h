@@ -33,6 +33,7 @@ namespace Engine {
         GpuCompute* m_gpuCompute = nullptr;                         ///< Game の計算の口（借用。9e4）
         const QualitySettings* m_qualitySettings = nullptr;         ///< 描画の品質の設定（借用。Application が持ち、Debug の窓のつまみで変わる。DOD-2a の ③）
         PrefabLibrary* m_prefabs = nullptr;                         ///< 読んだプレハブ（借用。Application が持つ。エンジン化の E2 ⑥）
+        bool m_isRayQuerySupported = false;                         ///< GPU が RayQuery を使えるか（起動時に調べた GraphicsDevice の印の写し。値なので nullptr の確かめは無い。T1）
 #if ENGINE_DEBUG_TOOLS
         DebugDraw* m_debugDraw = nullptr; ///< デバッグの線（借用。ENGINE_DEBUG_TOOLS のときだけある）
 #endif
@@ -56,13 +57,15 @@ namespace Engine {
     ///        「描画」のつまみ。地形の段の距離などのほかの LOD も、この値を読んで掛ける）。
     ///        読んだプレハブ（PrefabLibrary。エンジン化の E2 ⑥）は、アセットの管理（AssetManager）と同じく Scene と Component が使う Engine の機能として渡す
     ///        （プレハブの読み込みは欄の表を使うので Scene の層に置き、Graphics の層の AssetManager に入れられない。Scene::Instantiate が使う）。
+    ///        GPU が RayQuery を使えるか（IsRayQuerySupported。T1）は、画面の大きさと同じく、Application が起動時に決めるプロセスに 1 つの値で、Game が
+    ///        レイの影の時だけ要る重さ（草木の影の印など）を選ぶのに読むだけなので渡す（FW12-ARC-005 の例外の条件。値は GraphicsDevice の印。FW12-GPU-008）。
     ///        デバッグの線の描画（DebugDraw）は ENGINE_DEBUG_TOOLS のときだけある。
     ///        作るときは EngineServicesDesc に名前で埋めて渡す（口を足すときは、EngineServicesDesc に 1 項目と、ここにメンバーと Get の口を足す）。
     class EngineServices final {
     public:
         /// @param desc 借用の束（どの項目も nullptr にしない。渡し忘れは、アサートの有効な構成で止まる）
         explicit EngineServices(const EngineServicesDesc& desc)
-            : m_input(desc.m_input), m_window(desc.m_window), m_assetManager(desc.m_assetManager), m_modelPhysicsRuntime(desc.m_modelPhysicsRuntime), m_audioSystem(desc.m_audioSystem), m_saveStore(desc.m_saveStore), m_inputActions(desc.m_inputActions), m_viewport(desc.m_viewport), m_gpuCompute(desc.m_gpuCompute), m_qualitySettings(desc.m_qualitySettings), m_prefabs(desc.m_prefabs) {
+            : m_input(desc.m_input), m_window(desc.m_window), m_assetManager(desc.m_assetManager), m_modelPhysicsRuntime(desc.m_modelPhysicsRuntime), m_audioSystem(desc.m_audioSystem), m_saveStore(desc.m_saveStore), m_inputActions(desc.m_inputActions), m_viewport(desc.m_viewport), m_gpuCompute(desc.m_gpuCompute), m_qualitySettings(desc.m_qualitySettings), m_prefabs(desc.m_prefabs), m_isRayQuerySupported(desc.m_isRayQuerySupported) {
 #if ENGINE_DEBUG_TOOLS
             m_debugDraw = desc.m_debugDraw;
 #endif
@@ -125,6 +128,11 @@ namespace Engine {
         /// @brief 読んだプレハブ（Scene::Instantiate と、Scene のファイルの置いた物が使う。エンジン化の E2 ⑥）。
         [[nodiscard]] PrefabLibrary& GetPrefabs() const { return *m_prefabs; }
 
+        /// @brief GPU が RayQuery を使えるか（起動時に調べた GraphicsDevice::IsRayQuerySupported の値。プロセスの間は変わらない。T1）。
+        /// @note  レイの影（ShadowTechnique::RayTraced）と遮蔽（AO）は、false の GPU では Engine が影の絵の道と AO なしで描く（FW12-GPU-008）。Game は、
+        ///        レイの影のフレームの時だけ軽い物（草木の影の絵など）を、これを見て選ぶ（false の GPU で草木に影を落とさせると、影の絵の道で影の距離まで描く）。
+        [[nodiscard]] bool IsRayQuerySupported() const { return m_isRayQuerySupported; }
+
 #if ENGINE_DEBUG_TOOLS
         /// @brief デバッグの線を積む口（ENGINE_DEBUG_TOOLS のときだけ。使う側も #if ENGINE_DEBUG_TOOLS で囲む）。
         [[nodiscard]] DebugDraw& GetDebugDraw() const { return *m_debugDraw; }
@@ -142,6 +150,7 @@ namespace Engine {
         GpuCompute* m_gpuCompute = nullptr;                         ///< 借用（9e4）
         const QualitySettings* m_qualitySettings = nullptr;         ///< 借用（DOD-2a の ③）
         PrefabLibrary* m_prefabs = nullptr;                         ///< 借用（エンジン化の E2 ⑥）
+        bool m_isRayQuerySupported = false;                         ///< GPU が RayQuery を使えるか（T1）
 #if ENGINE_DEBUG_TOOLS
         DebugDraw* m_debugDraw = nullptr; ///< 借用
 #endif

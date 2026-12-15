@@ -10,10 +10,12 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <typeinfo>
 #include <utility>
 
 #include <Windows.h>
 
+#include "Engine/Core/GameModule.h"
 #include "Engine/Core/GpuMemorySceneLog.h"
 #include "Engine/Core/IGame.h"
 #include "Engine/Core/RegressionRun.h"
@@ -74,14 +76,23 @@
 #include "Engine/Platform/AssetFileStore.h"
 #include "Engine/Platform/UserDataFolder.h"
 #include "Engine/DebugTools/SceneFileCommands.h"
+#include "Engine/DebugTools/ComponentFileCommands.h"
+#include "Engine/DebugTools/ScriptAutoReload.h"
+#include "Engine/DebugTools/ScriptAutoReloader.h"
 #include "Engine/DebugTools/ScenePlacement.h" // プロジェクトの窓の「場面に置く」「選んだ物に付ける」（9m7）
 #include "Engine/DebugTools/SceneViewPanel.h"
 #include "Engine/Scene/Serialization/SceneFile.h" // 写す（物の木。エンジン化の E3 ⑤）
+#include "Engine/Platform/NativeModule.h"          // スクリプトを読み直すとき、型の登録がどの DLL の物かを見る（エンジン化の E4 ②）
+#include "Engine/Scene/DataScene.h"                // スクリプトを読み直すとき、データの場面を JSON で作り直す（エンジン化の E4 ②）
+#include "Engine/Scene/Reflection/TypeRegistry.h"  // スクリプトを読み直すとき、古い DLL の型を外す（エンジン化の E4 ②）
 #include "ThirdParty/imgui/imgui.h" // メニューの帯の「Component」の一覧（エンジン化の E3 ③）
+#include "Engine/Graphics/Mesh.h"
+#include "Engine/Graphics/MeshletResources.h"
 #include "Engine/Render/DebugDraw.h"
 #include "Engine/Render/EditorPicking.h"
 #include "Engine/Render/PathTracePass.h"
 #include "Engine/Scene/Components/Animator.h" // 階層で選んでいる物が、骨のある Animator を持つか（9m7）
+#include "Engine/Scene/Components/MeshRenderer.h" // 選んだ物の塊の球の線（DOD-2 の ⑫b）
 #include "Engine/Scene/GameObject.h"
 #include "Engine/Scene/Scene.h" // □ のために取っておく Scene（CreateFreshCopy。8c-2b）
 #endif
@@ -144,6 +155,33 @@ namespace Engine {
             }
             return static_cast<double>(currentTicks - creationTicks) / 10000.0; // 100 ns の刻み
         }
+
+#if ENGINE_DEBUG_TOOLS
+        /// @brief 選んだ物の Mesh の塊の囲む球を、線で描く（CPU の境界の写しから、多くて 512 個。メッシュシェーダーの無い GPU では Mesh に塊が無いので描かない。
+        ///        DOD-2 の ⑫b。MeshRenderer の Mesh（LOD 0）だけ）。
+        void DrawSelectedMeshletSpheres(const GameObject& object, DebugDraw& debugDraw) {
+            constexpr std::size_t kMaxSpheres = 512;
+            const MeshRenderer* const renderer = object.FindComponent<MeshRenderer>();
+            const Mesh* const mesh = renderer != nullptr ? renderer->FindMesh() : nullptr;
+            const MeshletResources* const meshlets = mesh != nullptr ? mesh->FindMeshletResources() : nullptr;
+            if (meshlets == nullptr) {
+                return;
+            }
+            const Matrix& world = object.GetTransform().GetWorldMatrix();
+            // 半径はワールドの行列の、いちばん大きい軸の倍率で広げる（AS の試しと同じ）
+            const Vector3 origin = world.TransformPoint(Vector3{});
+            float scale = 0.0f;
+            for (const Vector3& axis : { Vector3{ 1.0f, 0.0f, 0.0f }, Vector3{ 0.0f, 1.0f, 0.0f }, Vector3{ 0.0f, 0.0f, 1.0f } }) {
+                scale = std::max(scale, (world.TransformPoint(axis) - origin).Length());
+            }
+            const std::span<const MeshletBounds> bounds = meshlets->GetDebugBounds();
+            for (std::size_t index = 0; index < std::min(bounds.size(), kMaxSpheres); ++index) {
+                // 隣の塊と見分けられるように、番号で 3 色を回す
+                static constexpr std::array<Vector4, 3> kColors = { Vector4{ 0.2f, 0.9f, 1.0f, 1.0f }, Vector4{ 1.0f, 0.8f, 0.2f, 1.0f }, Vector4{ 0.9f, 0.3f, 1.0f, 1.0f } };
+                debugDraw.Sphere(world.TransformPoint(bounds[index].m_center), bounds[index].m_radius * scale, kColors[index % kColors.size()]);
+            }
+        }
+#endif
     } // namespace
 
     Application::Application() = default;
@@ -333,6 +371,8 @@ namespace Engine {
         m_renderSystem->SetGpuCompute(m_gpuCompute.get());
         // 後処理を Render Graph の道で描くか（Backlog 16。settings.json の graphics.renderGraph。Debug の Render Graph の窓でその回だけ切り替えられる）
         m_renderSystem->SetRenderGraphEnabled(m_engineSettings.m_isRenderGraphEnabled);
+        // 不透明の物をメッシュシェーダーの道で描くか（DOD-2 の ⑩。settings.json の graphics.meshShaderPath。Debug のプロファイラーの窓で変えられる）
+        m_renderSystem->SetMeshShaderPathMode(m_engineSettings.m_meshShaderPath);
 #if ENGINE_DEBUG_TOOLS
         // ImGuiPass は ImGui のコンテキストが要るので、デバッグ表示のパス（DebugLinePass → ImGuiPass）は DebugImGuiSystem の後に足す
         m_debugImGuiSystem = std::make_unique<DebugImGuiSystem>();
@@ -422,7 +462,13 @@ namespace Engine {
             hooks.m_isStopSettled = [this] {
                 return m_playMode.GetState() == PlayState::Stopped && !m_playMode.HasPendingTransition() && m_sceneRestoredForStop == nullptr;
             };
-            hooks.m_onFilesWritten = [this] { m_projectPanel->RequestRescan(); };
+            hooks.m_onFilesWritten = [this] {
+                m_projectPanel->RequestRescan();
+                m_inspectedMaterialCheckTime = {}; // インスペクターの Material の印を、次のフレームに比べ直す（M2）
+                m_unsavedMaterialMarksTime = {};   // プロジェクトの窓の木の印も（M3）
+            };
+            hooks.m_inspectedMaterial = [this] { return m_sceneDebugPanel->GetInspectedMaterial(); };
+            hooks.m_selectProjectFile = [this](const std::filesystem::path& path) { m_projectPanel->SelectGameAsset(path); };
             hooks.m_materialEdits = [this] { return m_materialPlaySnapshot.get(); };
             hooks.m_refreshMaterialEdits = [this] {
                 if (m_materialPlaySnapshot != nullptr) {
@@ -447,8 +493,41 @@ namespace Engine {
                 [store = AssetFileStore(settings.m_projectAssetSourceDirectory, settings.m_projectAssetRoot)](const std::filesystem::path& path) { return store.TryReadText(path); },
                 std::move(readCopy));
             m_projectPanel->SetSceneFileActions([this] { return m_sceneFileCommands->SaveCurrentScene(); }, [this] { m_sceneFileCommands->RequestCreateSceneFile(); });
+            m_projectPanel->SetMaterialCreator([this] { m_sceneFileCommands->RequestCreateMaterialFile(); }, [this] { return m_sceneFileCommands->CanCreateMaterialFile(); });
+            // 作る → C++ の Component（C4）: 書く場所は Main.cpp が決める。作ったら木を調べ直し、既定のエディターで .cpp を開く
+            {
+                ComponentFileCommands::Target target;
+                target.m_codeDirectory = settings.m_componentCodeDirectory;
+                target.m_codeRoot = settings.m_componentCodeRoot;
+                target.m_includeRoot = settings.m_projectCodeSourceDirectory;
+                target.m_projectFile = settings.m_componentProjectFile;
+                target.m_category = settings.m_componentCategory;
+                ComponentFileCommands::Hooks componentHooks;
+                componentHooks.m_onFilesWritten = [this] { m_projectPanel->RequestRescan(); };
+                componentHooks.m_openInEditor = [this](const std::filesystem::path& path) { m_projectPanel->OpenInDefaultCodeEditor(path); };
+                m_componentFileCommands = std::make_unique<ComponentFileCommands>(std::move(target), std::move(componentHooks));
+                // 右クリックしたフォルダ（空なら既定のフォルダ）に書く。Assets の根と木の何も無い所からは既定のフォルダ（E4 ⑤）
+                m_projectPanel->SetComponentCreator([this](const std::filesystem::path& clicked) { m_componentFileCommands->RequestCreate(clicked); },
+                    [this](const std::filesystem::path& clicked) { return m_componentFileCommands->CanCreateIn(m_componentFileCommands->ResolveCodeDirectory(clicked)); });
+            }
             m_sceneDebugPanel->SetSaveMaterialAsAsset([this](std::shared_ptr<Material> material) { m_sceneFileCommands->RequestSaveMaterialAsAsset(std::move(material)); });
-            m_debugImGuiSystem->GetEditorMenu().SetStatusTextSource([this](DebugLanguage language) { return m_sceneFileCommands->MakeSceneStatusText(language); });
+            // 帯の右の端: スクリプトの自動の反映の状態（E4 ③。何もしていなければ空）と、Scene の名前
+            m_debugImGuiSystem->GetEditorMenu().SetStatusTextSource([this](DebugLanguage language) {
+                std::string text = m_scriptAutoReloader != nullptr ? m_scriptAutoReloader->MakeStatusText(language) : std::string();
+                std::string sceneText = m_sceneFileCommands->MakeSceneStatusText(language);
+                if (!text.empty() && !sceneText.empty()) {
+                    text += "  |  ";
+                }
+                return text + sceneText;
+            });
+            // ログの窓の行のダブルクリック: ビルドの誤りの行（"<パス>(<行>): error ..."）なら、既定のエディターのその行を開く（E4 ③）
+            m_logPanel->SetLineOpener([this](std::string_view line) {
+                if (const std::optional<BuildLogLocation> location = FindBuildLogLocation(line)) {
+                    m_projectPanel->OpenInDefaultCodeEditor(location->m_file, location->m_line);
+                }
+            });
+            // インスペクターの Component の見出しの右クリック「スクリプトを開く」: 型の .cpp を既定のエディターで開く（E4 ④）
+            m_sceneDebugPanel->SetScriptOpener([this](const std::filesystem::path& file) { m_projectPanel->OpenInDefaultCodeEditor(file); });
             // プレハブ（エンジン化の E2 ⑥）: プロジェクトの窓のダブルクリックで編集の場面を開き、帯の「Scene に戻る」で戻る
             m_projectPanel->SetPrefabOpener([this](const std::filesystem::path& path) { m_sceneFileCommands->OpenPrefabForEdit(path); });
             m_debugImGuiSystem->GetEditorMenu().SetStatusButton([this](DebugLanguage language) { return m_sceneFileCommands->MakeStatusButtonLabel(language); },
@@ -508,6 +587,7 @@ namespace Engine {
             .m_gpuCompute = m_gpuCompute.get(),
             .m_qualitySettings = &m_qualitySettings,
             .m_prefabs = m_prefabLibrary.get(),
+            .m_isRayQuerySupported = m_graphicsDevice->IsRayQuerySupported(), // 起動時に調べた印（T1。Game が草木の影の印などを選ぶのに読む）
         };
 #if ENGINE_DEBUG_TOOLS
         services.m_debugDraw = m_debugDraw.get();
@@ -560,6 +640,7 @@ namespace Engine {
         // Finalize より先に壊す（作る順の逆で、階層とインスペクターより先）
         m_materialPlaySnapshot.reset(); // 覚えた Material とテクスチャを、AssetManager の Finalize より先に手放す
         m_sceneFileCommands.reset();
+        m_componentFileCommands.reset(); // プロジェクトの窓を口に持つので、それより先に壊す（C4）
         m_lightingDebugWindow.reset();
         m_inputDebugWindow.reset();
         m_wetnessDebugWindow.reset();
@@ -799,17 +880,61 @@ namespace Engine {
     }
 #endif
 
+    int Application::Run(GameModule& module) {
+        if (!m_isInitialized) {
+            ENGINE_LOG_ERROR("failed: Application is not initialized.");
+            return 1;
+        }
+        IGame* const game = module.CreateGame();
+        if (game == nullptr) {
+            ENGINE_LOG_ERROR("failed: The game module could not create the game.");
+            return 1;
+        }
+        m_gameModule = &module;
+#if ENGINE_DEBUG_TOOLS
+        // 保存したら裏でビルドして差し替える（E4 ③）。Game の DLL の形で、確かめで切っておらず（ApplicationSettings::m_isScriptAutoBuildAllowed）、
+        // settings.json の debug.autoReloadScripts が入で、見る場所が分かるときだけ
+        if (module.CanSwitch() && m_settings.m_isScriptAutoBuildAllowed && m_engineSettings.m_debugAutoReloadScripts && !m_settings.m_projectCodeSourceDirectory.empty() &&
+            !m_settings.m_componentProjectFile.empty()) {
+            ScriptAutoReloader::Target target;
+            target.m_sourceDirectory = m_settings.m_projectCodeSourceDirectory;
+            target.m_gameProject = m_settings.m_componentProjectFile;
+            target.m_logFile = m_settings.m_userDataDirectory / "ScriptBuild.log";
+            target.m_configuration = std::string(GetBuildConfiguration());
+            m_scriptAutoReloader = std::make_unique<ScriptAutoReloader>(std::move(target));
+        }
+#endif
+        const int exitCode = Run(*game);
+#if ENGINE_DEBUG_TOOLS
+        m_scriptAutoReloader.reset(); // 走っている裏のビルドは止まる
+#endif
+        m_gameModule = nullptr;
+        // 回した Game（スクリプトを読み直したら、新しい DLL の Game）を、作ったモジュールの入口で消す（Game の物は OnFinalize で手放している）
+        module.DestroyGame();
+        return exitCode;
+    }
+
     int Application::Run(IGame& game) {
         if (!m_isInitialized) {
             ENGINE_LOG_ERROR("failed: Application is not initialized.");
             return 1;
         }
-        if (!game.OnInitialize(*this)) {
+        // 回している Game（スクリプトを読み直すと、新しい DLL の Game に替わる。エンジン化の E4 ②）
+        IGame* currentGame = &game;
+#if ENGINE_DEBUG_TOOLS
+        // Game が足すメニューの項目に Game の印を付ける（スクリプトを読み直すとき、まとめて外す）
+        m_debugImGuiSystem->GetEditorMenu().SetOwnerForNewItems(kEditorMenuGameOwner);
+#endif
+        const bool isGameInitialized = currentGame->OnInitialize(*this);
+#if ENGINE_DEBUG_TOOLS
+        m_debugImGuiSystem->GetEditorMenu().SetOwnerForNewItems(0);
+#endif
+        if (!isGameInitialized) {
             ENGINE_LOG_ERROR("failed: IGame::OnInitialize returned false.");
             return 1;
         }
 #if ENGINE_DEBUG_TOOLS
-        m_runningGame = &game;
+        m_runningGame = currentGame;
 #endif
 
         int exitCode = 0;
@@ -857,7 +982,7 @@ namespace Engine {
             const int gameViewWidth = m_gameViewPanel->GetContentWidth();
             const int gameViewHeight = m_gameViewPanel->GetContentHeight();
             if (m_renderSystem->IsFinalTargetEnabled() && gameViewWidth > 0 && gameViewHeight > 0 &&
-                (gameViewWidth != m_renderSystem->GetOutputWidth() || gameViewHeight != m_renderSystem->GetOutputHeight())) {
+                (gameViewWidth != m_renderSystem->GetPresentWidth() || gameViewHeight != m_renderSystem->GetPresentHeight())) {
                 m_renderSystem->ResizeOutput(gameViewWidth, gameViewHeight);
             }
             // 編集用の視点の出力（編集用の的。8c-2）も、前のフレームの Scene の窓の中身の大きさに合わせる（フレームの外。窓が見えない間と閉じている間は 0 × 0 なので
@@ -910,7 +1035,10 @@ namespace Engine {
             // 場面を変えた印は、場面が替わったら（切り替え、□ で作り直した場面）下ろす。最大表示の間も毎フレーム比べる（切り替えでは新しい場面を作ってから
             // 古い場面を消すので、毎フレーム比べれば、前の場面と同じアドレスの場面には当たらない。レーン J）
             if (Scene* const currentScene = m_world->GetSceneManager().FindCurrent(); currentScene != m_sceneOfEdits) {
-                m_sceneEditTools.m_hasUnsavedSceneEdits = false;
+                // スクリプトを読み直してデータの場面を JSON から作り直したときは、直した値が残るので、印も残す（エンジン化の E4 ②）
+                if (!std::exchange(m_keepsUnsavedEditsOnSceneChange, false)) {
+                    m_sceneEditTools.m_hasUnsavedSceneEdits = false;
+                }
                 m_sceneOfEdits = currentScene;
                 m_editorCommands.Clear(); // 元に戻すの列も、場面が替わったら空にする（エンジン化の E3 ①。問 4 の A）
             }
@@ -974,6 +1102,28 @@ namespace Engine {
             }
 #endif
 #if ENGINE_DEBUG_TOOLS
+            // 確かめ用: 停止の間、決めたフレームの数ごとに読み直しを頼む（環境変数 FW12_SCRIPT_RELOAD_FRAMES。ApplicationSettings::m_scriptReloadTestFrames）
+            if (m_settings.m_scriptReloadTestFrames != 0 && m_playMode.IsStopped() && ++m_scriptReloadTestCounter >= m_settings.m_scriptReloadTestFrames) {
+                m_scriptReloadTestCounter = 0;
+                if (CanReloadScripts() && !m_world->GetSceneManager().HasPendingRequest()) {
+                    m_isScriptReloadRequested = true;
+                }
+            }
+            // 保存を見つけて裏でビルドし、通ったら停止の間に読み直しを頼む（E4 ③。再生の間とプレハブの編集の間は、差し替えられるようになるまで待つ）
+            if (m_scriptAutoReloader != nullptr && m_scriptAutoReloader->Update(CanReloadScripts() && !play.m_isHeld && !m_world->GetSceneManager().HasPendingRequest())) {
+                RequestScriptReload();
+            }
+            // スクリプトを読み直す（エンジン化の E4 ②。Scene の切り替えの前。戻す場面の切り替えは、すぐ下で当たる）。閉じる前の確かめで止めている間は待つ
+            if (m_isScriptReloadRequested && !play.m_isHeld) {
+                m_isScriptReloadRequested = false;
+                currentGame = ReloadGameModule(*currentGame);
+                if (currentGame == nullptr) {
+                    exitCode = 1;
+                    break;
+                }
+            }
+#endif
+#if ENGINE_DEBUG_TOOLS
             // 閉じる前の確かめで止めている間は、頼んである Scene の切り替えも当てない（裏読みが済むと OnLoad が動くため。やめたら続きから当てる）
             if (!play.m_isHeld) {
                 m_world->ApplyPendingSceneChange();
@@ -1008,10 +1158,10 @@ namespace Engine {
 #if ENGINE_DEBUG_TOOLS
             // 閉じる前の確かめで止めているフレームは、IGame::OnUpdate も呼ばない（World と同じ、BeginFrame の 1 つの答えで決める）
             if (!play.m_isHeld) {
-                game.OnUpdate(deltaTime);
+                currentGame->OnUpdate(deltaTime);
             }
 #else
-            game.OnUpdate(deltaTime);
+            currentGame->OnUpdate(deltaTime);
 #endif
 #if ENGINE_DEBUG_TOOLS
             // World を進めるのは、再生と、一時停止の間の 1 フレーム進めるのフレームだけ。停止と一時停止の間は OnStart と生成と破棄の反映だけ（描く要求は集める）。
@@ -1029,6 +1179,9 @@ namespace Engine {
 #endif
             // 3D の音は、LateUpdate で AudioListener と AudioSource が置いた位置で当てる
             m_audioSystem->Update();
+#if ENGINE_DEBUG_TOOLS
+            m_renderFrame->m_isLodViewFrozen = m_renderSystem->GetMeshletCullDebug().IsLodViewFrozen(); // DOD-2 の ⑫b
+#endif
             m_world->CollectRender(*m_renderFrame);
 #if ENGINE_DEBUG_TOOLS
             // 最後の的を、このフレームのメインのビューの消す色に合わせてから（色が変われば作り直す。フレームの外）、Game の窓に出す（8c-1。絵を出した後は、
@@ -1051,7 +1204,13 @@ namespace Engine {
                     m_quitPlan.Reset(); // 続けて見送った数は、予定が途切れたら初めから数える
                 }
                 m_sceneFileCommands->HandleShortcuts();
+                // Ctrl+R: スクリプトを読み直す（文字を打っている間と、右ボタンの飛行の間は読まない。エンジン化の E4 ②）
+                if (const ImGuiIO& io = ImGui::GetIO(); !io.WantTextInput && io.KeyCtrl && !io.KeyShift && !io.KeyAlt && !io.MouseDown[ImGuiMouseButton_Right] &&
+                                                        ImGui::IsKeyPressed(ImGuiKey_R, false) && CanReloadScripts()) {
+                    RequestScriptReload();
+                }
                 m_sceneFileCommands->Show();
+                m_componentFileCommands->Show(m_debugImGuiSystem->GetLanguage());
             }
             // 画面の一番上の帯（再生と停止。8c-2b。頼みは次のフレームの頭の BeginFrame で効く）
             // 確かめの窓を出している間は受けない（停止の間の確かめが、出したまま再生に変わらないように）
@@ -1085,8 +1244,42 @@ namespace Engine {
                 // 再生の間（動いている間）の道具のキーは、Scene の窓が前のときだけ効く（8c-2c）
                 // 階層とインスペクターの窓の CPU の時間も、描画の時間に足す（階層の窓は、開いている行を平らに並べてから、見えている行だけを作る。DOD-1 の ①⑥）
                 const std::chrono::steady_clock::time_point sceneDebugPanelStart = std::chrono::steady_clock::now();
+                RefreshInspectedMaterialState(false);
                 m_sceneDebugPanel->Show(m_world->GetSceneManager().FindCurrent(), m_renderFrame->m_mainView, m_playMode.GetState() == PlayState::Playing,
                     m_sceneFileCommands->IsConfirmingQuitWhilePlaying());
+                // 選んだ物の塊の球の線（プロファイラーの窓の印。DOD-2 の ⑫b）
+                if (m_renderSystem->GetMeshletCullDebug().IsSelectedMeshletSpheresShown()) {
+                    if (const Scene* const scene = m_world->GetSceneManager().FindCurrent(); scene != nullptr) {
+                        if (const GameObject* const selected = scene->Resolve(m_sceneDebugPanel->GetSelected()); selected != nullptr) {
+                            DrawSelectedMeshletSpheres(*selected, *m_debugDraw);
+                        }
+                    }
+                }
+                // インスペクターに出している Material の資産を直し終えた・「保存」を押した（M2）
+                if (m_sceneDebugPanel->ConsumeMaterialSaveRequest()) {
+                    static_cast<void>(m_sceneFileCommands->SaveMaterialAsset(m_sceneDebugPanel->GetInspectedMaterial()));
+                    RefreshInspectedMaterialState(true);
+                }
+                if (m_sceneDebugPanel->ConsumeInspectedMaterialEdited()) {
+                    RefreshInspectedMaterialState(true);
+                    m_unsavedMaterialMarksTime = {};
+                }
+                // 「ファイルから読み直す」（M4）: 読み直した値の差を、元に戻す命令にする
+                if (m_sceneDebugPanel->ConsumeMaterialReloadRequest()) {
+                    if (const std::shared_ptr<Material>& material = m_sceneDebugPanel->GetInspectedMaterial(); material != nullptr) {
+                        MaterialEditRecorder recorder;
+                        recorder.Track(*m_assetManager, material);
+                        if (m_sceneFileCommands->ReloadMaterialAsset(material) == SceneFileCommands::MaterialReloadResult::Reloaded) {
+                            static_cast<void>(recorder.Commit(m_editorCommands, "Material を読み直す", "Reload material"));
+                        }
+                        RefreshInspectedMaterialState(true);
+                        m_unsavedMaterialMarksTime = {};
+                    }
+                }
+                // 戻せなかった Material の「Material の確かめを開く」（M3）
+                if (m_sceneDebugPanel->ConsumeMaterialCheckRequest()) {
+                    m_sceneFileCommands->OpenKeptEditsWindow();
+                }
                 // インスペクターの欄で直した値も、場面を変えた印にする（エンジン化の E2 ⑤）
                 if (m_sceneDebugPanel->ConsumeSceneEdited()) {
                     m_sceneEditTools.m_hasUnsavedSceneEdits = true;
@@ -1153,7 +1346,18 @@ namespace Engine {
                     }
                     m_projectPanel->SetSceneContext(std::move(sceneContext));
                 }
+                // 保存していない Material の資産の木の印（ファイルを読んで比べるので 1 秒ごと。閉じる時の確かめと同じ物。M3）
+                if (constexpr std::chrono::seconds kMarksInterval(1); std::chrono::steady_clock::now() - m_unsavedMaterialMarksTime >= kMarksInterval) {
+                    m_projectPanel->SetUnsavedMaterialAssets(m_sceneFileCommands->CollectQuitMaterials().m_unsavedPaths);
+                    m_unsavedMaterialMarksTime = std::chrono::steady_clock::now();
+                }
                 m_projectPanel->Show();
+                // プロジェクトの窓で選んだ Material の資産を読み、インスペクターに出す（後に選んだ方を出す。読めなければ、インスペクターに読めないと出す。
+                // Material の資産をインスペクターで直す M1）
+                if (const std::optional<std::filesystem::path> materialPath = m_projectPanel->ConsumeMaterialSelected()) {
+                    m_sceneDebugPanel->InspectMaterialAsset(*materialPath, m_assetManager->LoadMaterial(*materialPath));
+                    RefreshInspectedMaterialState(true);
+                }
                 if (m_projectPanel->ConsumeShaderReloadRequest()) {
                     RequestShaderReload();
                 }
@@ -1185,7 +1389,7 @@ namespace Engine {
                 m_inputDebugWindow->Show();
                 m_wetnessDebugWindow->Show(m_world->GetSceneManager().FindCurrent());
                 m_lightingDebugWindow->Show();
-                game.OnDebugGui();
+                currentGame->OnDebugGui();
             }
             // ゲームの終わる頼み（RequestQuit）: エディターは閉じず、再生を止めて編集に戻る（□ と同じ。Scene の作り直しは次のフレームの頭）。
             // このフレームの Scene の更新と帯の操作と OnDebugGui の後に見るので、Scene を途中で消さず、使わなかった頼みを次のフレームに残さない
@@ -1269,7 +1473,9 @@ namespace Engine {
 #if ENGINE_DEBUG_TOOLS
         m_runningGame = nullptr;
 #endif
-        game.OnFinalize();
+        if (currentGame != nullptr) {
+            currentGame->OnFinalize();
+        }
         if (m_regression) {
             exitCode = FinishRegressionRun(exitCode);
         }
@@ -1334,6 +1540,137 @@ namespace Engine {
         m_isShaderReloadRequested = true;
     }
 
+    bool Application::CanReloadScripts() const {
+        return m_isInitialized && m_gameModule != nullptr && m_gameModule->CanSwitch() && m_playMode.IsStopped() && !m_sceneFileCommands->IsEditingPrefab();
+    }
+
+    void Application::RequestScriptReload() {
+        if (!CanReloadScripts()) {
+            ENGINE_LOG_WARN("The scripts are not reloaded: reload works only in the Debug and Development builds, while stopped, and outside the prefab editing scene.");
+            return;
+        }
+        // C++ の場面の直しは、読み直すと消える（新しいコードの OnLoad で作り直す）ので、場面の切り替えと同じく確かめる。データの場面の直しは JSON で残る（問 6 の A）
+        const Scene* const scene = m_world->GetSceneManager().FindCurrent();
+        const bool isDataScene = dynamic_cast<const DataScene*>(scene) != nullptr;
+        if (!isDataScene && m_sceneEditTools.m_hasUnsavedSceneEdits) {
+            m_sceneFileCommands->RunAfterUnsavedCheck([this] { m_isScriptReloadRequested = true; });
+            return;
+        }
+        m_isScriptReloadRequested = true;
+    }
+
+    IGame* Application::ReloadGameModule(IGame& game) {
+        GameModule& module = *m_gameModule;
+        const auto start = std::chrono::steady_clock::now();
+        SceneManager& sceneManager = m_world->GetSceneManager();
+        // 1. 戻す場面を覚える（データの場面は今の物を書いた JSON の写し。C++ の場面は型の名前。予約の済んでいない切り替えは捨てる。古い Game の物を持つことがあるため）
+        sceneManager.CancelRequest();
+        std::unique_ptr<Scene> dataSceneCopy;
+        std::string cppSceneName;
+        if (const Scene* const scene = sceneManager.FindCurrent()) {
+            if (const DataScene* const dataScene = dynamic_cast<const DataScene*>(scene)) {
+                dataSceneCopy = dataScene->CreateFreshCopy();
+            }
+            else {
+                cppSceneName = typeid(*scene).name();
+                for (const std::string_view keyword : { "class ", "struct " }) {
+                    if (cppSceneName.starts_with(keyword)) {
+                        cppSceneName.erase(0, keyword.size());
+                    }
+                }
+            }
+        }
+        const bool hadUnsavedEdits = m_sceneEditTools.m_hasUnsavedSceneEdits;
+
+        // 2. 古い Game を閉じる（場面は Game の物を借りるので先に下ろす。Game が預けた物を外す。型の登録は、古い DLL の物を外して取っておく）
+        const auto closeGame = [this, &module](IGame* gameToClose, bool wasInitialized) {
+            m_sceneForStop.reset();
+            m_world->UnloadCurrentScene();
+            m_editorCommands.Clear();
+            m_runningGame = nullptr;
+            if (gameToClose != nullptr && wasInitialized) {
+                gameToClose->OnFinalize();
+            }
+            m_debugImGuiSystem->GetEditorMenu().RemoveItemsOf(kEditorMenuGameOwner);
+            m_projectPanel->ClearSceneItems();
+            m_gameViewPanel->SetOverlayTextSource({});
+            m_inputActions->Clear();
+            module.DestroyGame();
+        };
+        const auto retireModuleTypes = [](const void* moduleBase) {
+            return TypeRegistry::RetireComponentsIf([moduleBase](const ComponentTypeRegistration& registration) {
+                return moduleBase != nullptr && FindNativeModuleBaseOf(reinterpret_cast<const void*>(registration.m_addTo)) == moduleBase;
+            });
+        };
+        // 新しい Game を作って開く（Game の項目に印を付ける）
+        const auto openGame = [this, &module]() -> IGame* {
+            IGame* const created = module.CreateGame();
+            if (created == nullptr) {
+                return nullptr;
+            }
+            m_debugImGuiSystem->GetEditorMenu().SetOwnerForNewItems(kEditorMenuGameOwner);
+            const bool isInitialized = created->OnInitialize(*this);
+            m_debugImGuiSystem->GetEditorMenu().SetOwnerForNewItems(0);
+            if (!isInitialized) {
+                ENGINE_LOG_ERROR(std::format("failed: IGame::OnInitialize of {} returned false.", module.GetModuleName()));
+                return nullptr;
+            }
+            return created;
+        };
+
+        const std::string oldName = module.GetModuleName();
+        closeGame(&game, true);
+        const std::vector<const ComponentTypeRegistration*> oldTypes = retireModuleTypes(module.GetModuleBase());
+
+        // 3. 新しい写しを読み、開く。読めない・入口が無い・開けないときは、古い DLL の Game を作り直す
+        IGame* opened = nullptr;
+        const GameModule::SwitchResult switched = module.SwitchToNewCopy();
+        if (switched.m_isSwitched) {
+            opened = openGame();
+            if (opened == nullptr) {
+                closeGame(nullptr, false);
+                static_cast<void>(retireModuleTypes(module.GetModuleBase()));
+                static_cast<void>(module.RevertToPrevious());
+            }
+        }
+        else {
+            ENGINE_LOG_ERROR(std::format("failed: Could not load the new game module ({}). The previous module {} is used again.", switched.m_error, oldName));
+            static_cast<void>(retireModuleTypes(switched.m_loadedBase));
+        }
+        if (opened == nullptr) {
+            static_cast<void>(TypeRegistry::ReinstateComponents(oldTypes));
+            opened = openGame();
+            if (opened == nullptr) {
+                ENGINE_LOG_ERROR("failed: The previous game module could not be opened again. The application ends.");
+                return nullptr;
+            }
+        }
+        m_runningGame = opened;
+
+        // 4. 場面を戻す（Game の OnInitialize が頼んだ最初の場面の代わりに。データの場面は直した値が残る。C++ の場面は同じ名前の項目、無ければ最後に窓から切り替えた項目）
+        if (dataSceneCopy != nullptr) {
+            sceneManager.CancelRequest();
+            sceneManager.Request(std::move(dataSceneCopy));
+            m_keepsUnsavedEditsOnSceneChange = hadUnsavedEdits;
+        }
+        else if (!cppSceneName.empty()) {
+            // Game の OnInitialize が頼んだ最初の場面の代わりに頼む（項目があるときだけ取り消す。2 つ目の頼みの Warn を出さない）
+            const std::string itemName = m_projectPanel->HasSceneItem(cppSceneName) ? cppSceneName : m_projectPanel->GetLastSwitchedSceneItem();
+            if (m_projectPanel->HasSceneItem(itemName)) {
+                sceneManager.CancelRequest();
+                static_cast<void>(m_projectPanel->SwitchToSceneItem(itemName));
+            }
+            else {
+                ENGINE_LOG_WARN(std::format("The scene {} is not recreated after reloading the scripts (no scene item has the name). The first scene of the game is opened.", cppSceneName));
+            }
+        }
+        const auto milliseconds = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
+        if (module.GetModuleName() != oldName) {
+            ENGINE_LOG_INFO_TO_FILE(std::format("Reloaded the scripts ({} -> {}) in {} ms.", oldName, module.GetModuleName(), milliseconds));
+        }
+        return opened;
+    }
+
     void Application::SetGameViewOverlayTextSource(std::function<std::string(DebugLanguage)> source) {
         ENGINE_ASSERT(m_gameViewPanel != nullptr, "Application is not initialized.");
         m_gameViewPanel->SetOverlayTextSource(std::move(source));
@@ -1382,6 +1719,26 @@ namespace Engine {
         sceneManager.CancelRequest();
         m_sceneRestoredForStop = m_sceneForStop.get();
         sceneManager.Request(std::move(m_sceneForStop));
+    }
+
+    void Application::RefreshInspectedMaterialState(bool isForced) {
+        const std::shared_ptr<Material>& material = m_sceneDebugPanel->GetInspectedMaterial();
+        if (material == nullptr) {
+            m_isInspectedMaterialUnsaved = false;
+            m_sceneDebugPanel->SetInspectedMaterialState({});
+            return;
+        }
+        // ファイルを読んで比べるので、毎フレームはしない（外で書き替えた時と、置いた値が次のフレームに入った時も、0.5 秒のうちに追いつく）
+        constexpr std::chrono::milliseconds kCheckInterval(500);
+        const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
+        if (isForced || now - m_inspectedMaterialCheckTime >= kCheckInterval) {
+            m_isInspectedMaterialUnsaved = m_sceneFileCommands->IsMaterialAssetUnsaved(material);
+            m_inspectedMaterialCheckTime = now;
+        }
+        m_sceneDebugPanel->SetInspectedMaterialState({ .m_isUnsaved = m_isInspectedMaterialUnsaved,
+            .m_canSave = m_sceneFileCommands->CanSaveMaterialAsset(),
+            .m_isPlaying = m_playMode.GetState() != PlayState::Stopped,
+            .m_isBlocked = m_sceneFileCommands->IsMaterialAssetBlocked(material) });
     }
 
     void Application::ApplySceneEdit(const SceneEditRequest& request) {
@@ -1652,6 +2009,9 @@ namespace Engine {
             .m_isChecked = [this] { return m_projectSettingsWindow->IsEnabled(); } });
         menu.AddItem({ .m_menu = EditorMenuKind::Assets, .m_label = "シェーダーを読み直す", .m_labelEnglish = "Reload shaders", .m_shortcut = "F5", .m_order = 100,
             .m_onSelected = [this] { RequestShaderReload(); } });
+        // スクリプト（Game.dll）を読み直す（エンジン化の E4 ②。Debug と Development の Game の DLL の形で、停止の間だけ押せる）
+        menu.AddItem({ .m_menu = EditorMenuKind::Assets, .m_label = "スクリプトを読み直す", .m_labelEnglish = "Reload scripts", .m_shortcut = "Ctrl+R", .m_order = 110,
+            .m_onSelected = [this] { RequestScriptReload(); }, .m_isEnabled = [this] { return CanReloadScripts(); } });
         menu.AddItem({ .m_menu = EditorMenuKind::Window, .m_subMenu = "分析", .m_subMenuEnglish = "Analysis", .m_label = "プロファイラー", .m_labelEnglish = "Profiler", .m_order = 70,
             .m_hasSeparatorBefore = true, .m_onSelected = [this] { m_profilerWindow->SetEnabled(!m_profilerWindow->IsEnabled()); },
             .m_isChecked = [this] { return m_profilerWindow->IsEnabled(); } });
@@ -1962,6 +2322,7 @@ namespace Engine {
         current.m_presentInterval = m_presentIntervalController.GetMode(); // 同期の間隔の選び（自動のときの今の間隔でなく、選びを残す）
         current.m_msaaSampleCount = static_cast<int>(m_renderSystem->GetMsaaSampleCount());
         current.m_lodBias = m_qualitySettings.m_lodBias; // LOD の品質の偏り（Debug の窓のつまみで変えた値。DOD-2a の ③）
+        current.m_meshShaderPath = m_renderSystem->GetMeshShaderPathMode(); // メッシュシェーダーの道の選び（DOD-2 の ⑩）
         current.m_masterVolume = m_audioSystem->GetMasterVolume();
         current.m_musicVolume = m_audioSystem->GetBusVolume(AudioBus::Music);
         current.m_effectsVolume = m_audioSystem->GetBusVolume(AudioBus::Effects);
@@ -1983,16 +2344,30 @@ namespace Engine {
 #if ENGINE_DEBUG_TOOLS
         // Debug の画面は出力（Game の窓の的）。マウスの位置は、前のフレームに Game の窓に出した絵の左上から読む（的が無ければ、メインの視点は描かない（撮る頼み（F9）のフレームだけ裏のバッファに描く）ので、下で窓と同じにする。8c-2）
         if (m_renderSystem->FindFinalTarget() != nullptr) {
-            m_viewport = ViewportInfo{ m_renderSystem->GetOutputWidth(), m_renderSystem->GetOutputHeight() };
-            m_input->SetPointerOffset(m_gameViewPanel != nullptr ? m_gameViewPanel->GetImageOrigin() : Vector2::Zero());
+            m_viewport = ViewportInfo{ m_renderSystem->GetOutputWidth(), m_renderSystem->GetOutputHeight(), m_renderSystem->GetPresentWidth(), m_renderSystem->GetPresentHeight() };
+            const Vector2 imageOrigin = m_gameViewPanel != nullptr ? m_gameViewPanel->GetImageOrigin() : Vector2::Zero();
             // 撮る大きさを決めて絵を縮めて見せている間は、マウスの位置を出力の画素に直す倍率を入れる（そうでなければ 1）
-            m_input->SetPointerScale(m_gameViewPanel != nullptr ? m_gameViewPanel->GetPointerScale() : Vector2(1.0f, 1.0f));
+            const Vector2 panelScale = m_gameViewPanel != nullptr ? m_gameViewPanel->GetPointerScale() : Vector2(1.0f, 1.0f);
+            // 固定の出力（Game02 の D-017）の間は、最後の的の中の絵の矩形から出力の画素へ、もう 1 段直す（Game の窓の倍率に重ねる）
+            const FixedOutputPointerTransform pointer = MakeFixedOutputPointerTransform(m_renderSystem->GetFixedOutputRect(), m_renderSystem->GetOutputWidth(),
+                m_renderSystem->GetOutputHeight(), imageOrigin.x, imageOrigin.y, panelScale.x, panelScale.y);
+            m_input->SetPointerOffset(Vector2(pointer.m_offsetX, pointer.m_offsetY));
+            m_input->SetPointerScale(Vector2(pointer.m_scaleX, pointer.m_scaleY));
+            return;
+        }
+#endif
+        // 固定の出力（Game02 の D-017）の間は、画面の大きさは出力の大きさで、マウスの位置は窓の中の絵の矩形から出力の画素に直す（off なら矩形は窓の全体で、倍率 1）
+        if (m_renderSystem->IsFixedOutputActive()) {
+            m_viewport = ViewportInfo{ m_renderSystem->GetOutputWidth(), m_renderSystem->GetOutputHeight(), m_window->GetClientWidth(), m_window->GetClientHeight() };
+            const FixedOutputPointerTransform pointer =
+                MakeFixedOutputPointerTransform(m_renderSystem->GetFixedOutputRect(), m_renderSystem->GetOutputWidth(), m_renderSystem->GetOutputHeight());
+            m_input->SetPointerOffset(Vector2(pointer.m_offsetX, pointer.m_offsetY));
+            m_input->SetPointerScale(Vector2(pointer.m_scaleX, pointer.m_scaleY));
             return;
         }
         m_input->SetPointerOffset(Vector2::Zero());
         m_input->SetPointerScale(Vector2(1.0f, 1.0f));
-#endif
-        m_viewport = ViewportInfo{ m_window->GetClientWidth(), m_window->GetClientHeight() };
+        m_viewport = ViewportInfo{ m_window->GetClientWidth(), m_window->GetClientHeight(), m_window->GetClientWidth(), m_window->GetClientHeight() };
     }
 
     void Application::RequestScreenshot() {
@@ -2019,6 +2394,19 @@ namespace Engine {
     }
 
     const std::string* Application::FindRegressionSceneName() const { return m_regression ? &m_regression->GetCase().m_scene : nullptr; }
+
+    const std::string* Application::FindSceneVariant() const {
+        if (m_regression) {
+            const std::string& variant = m_regression->GetCase().m_variant;
+            return variant.empty() ? nullptr : &variant;
+        }
+#if ENGINE_DEBUG_TOOLS
+        if (!m_settings.m_startupSceneVariant.empty()) {
+            return &m_settings.m_startupSceneVariant;
+        }
+#endif
+        return nullptr;
+    }
 
     bool Application::LoadRegressionCase() {
         if (m_settings.m_regressionCasePath.empty() && m_settings.m_regressionOutputDirectory.empty()) {
@@ -2116,8 +2504,9 @@ namespace Engine {
 #if ENGINE_DEBUG_TOOLS
         environment.m_buildCommit = std::string(GetBuildCommit());
 #endif
-        environment.m_outputWidth = m_renderSystem->GetOutputWidth();
-        environment.m_outputHeight = m_renderSystem->GetOutputHeight();
+        // 窓に出た絵の大きさ（固定の出力（Game02 の D-017）の間も、組の width と height と同じ表示の大きさ）
+        environment.m_outputWidth = m_renderSystem->GetPresentWidth();
+        environment.m_outputHeight = m_renderSystem->GetPresentHeight();
         environment.m_msaaSampleCount = m_renderSystem->GetMsaaSampleCount();
         environment.m_isVSyncEnabled = IsVSyncEnabled();
         environment.m_initializeMilliseconds = m_initializeMilliseconds;

@@ -13,6 +13,7 @@ namespace Engine {
         UiRectFrame m_frame;       ///< 画面の画素の角と、基準の解像度の画素での大きさ
         std::uint32_t m_depth = 0; ///< UI の親の数（画面が親なら 0。描く順で、同じ層と層の中の順なら親の後に子を描くのに使う）
         float m_groupAlpha = 1.0f; ///< 自分と UI の親の全部のグループの透明度を掛けた値（色の A に掛ける）
+        bool m_isDrawnAtWindowResolution = false; ///< 自分か UI の親のどれかが「窓の解像度で描く」か（L-2b。SpriteItem に写す）
     };
 
     /// @brief gameObject の Transform の親をたどって、最初に見つかった「動いている UiImage（無ければ UiText）を持つ GameObject」（UI の親）を返す（9e4b）。
@@ -29,4 +30,9 @@ namespace Engine {
     /// @return 作れたら true（自分か、どれかの親の四角を作れなければ false。親の描けない子も描かない）
     [[nodiscard]] bool TryResolveUiFrame(const GameObject& gameObject, const UiRectLayout& layout, float groupAlpha, const ViewportInfo& viewport, const UiCanvasSettings& settings,
         UiResolvedFrame& outFrame);
+
+    /// @brief TryResolveUiFrame に、自分の「窓の解像度で描く」の印を足した物（L-2b）。outFrame.m_isDrawnAtWindowResolution は、自分か UI の親のどれかに
+    ///        印があれば true（グループの透明度と同じく、UI の親をたどって継ぐ。UI を持たない GameObject は素通りするので、挟んでも継ぐ）。
+    [[nodiscard]] bool TryResolveUiFrame(const GameObject& gameObject, const UiRectLayout& layout, float groupAlpha, bool isDrawnAtWindowResolution, const ViewportInfo& viewport,
+        const UiCanvasSettings& settings, UiResolvedFrame& outFrame);
 } // namespace Engine

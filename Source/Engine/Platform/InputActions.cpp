@@ -190,6 +190,12 @@ namespace Engine {
 
     InputActions::InputActions(const Input& input) : m_input(&input) {}
 
+    void InputActions::Clear() {
+        m_maps.clear();
+        m_actions.clear();
+        m_listening.reset();
+    }
+
     InputActionMapId InputActions::AddMap(std::string_view name) {
         if (const std::optional<InputActionMapId> found = FindMap(name)) {
             ENGINE_ASSERT(false, "An input action map with the same name is already added.");

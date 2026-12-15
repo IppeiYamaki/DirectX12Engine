@@ -47,8 +47,10 @@ namespace Engine {
 
     void ShadowPass::Draw(RenderContext& context) {
         const ShadowCascades& cascades = context.m_viewFrame.m_shadowCascades;
-        if (cascades.m_count == 0 || context.m_frame.m_isRayTracedShadowActive) {
-            return; // 遷移をためる前に戻る（影の絵は前の状態のまま。Lit と Toon は段 0 個なら影の絵を読まない。レイの影のフレームも描かない（7c））
+        // レイの影のフレームは、草木の影の絵を重ねる時だけ描き、物の要求は描かない（物の影はレイが付ける。段は草木の影の距離で作ってある。T1 の形 M）
+        const bool isRayTracedFrame = context.m_frame.m_isRayTracedShadowActive;
+        if (cascades.m_count == 0 || (isRayTracedFrame && !context.m_viewFrame.m_isVegetationShadowMapActive)) {
+            return; // 遷移をためる前に戻る（影の絵は前の状態のまま。Lit と Toon は段 0 個なら影の絵を読まない。草木を重ねないレイの影のフレームも描かない（7c））
         }
         ID3D12GraphicsCommandList* const commandList = context.m_commandList;
         UploadRing& ring = context.m_device.GetUploadRing();
@@ -84,7 +86,8 @@ namespace Engine {
         tiles.m_casterConstants = m_shadowCasterConstants;
         tiles.m_casterObjects = casterObjects;
         // リングが溢れたか、物の表が無ければ、ここから後は描かず、終わりの遷移と描く先の戻しだけをする
-        const bool isDrawn = isRingAvailable && m_itemDrawer.Draw(context, context.m_frame.m_queue.GetOpaqueItems(), tiles);
+        const std::span<const RenderItem> items = isRayTracedFrame ? std::span<const RenderItem>{} : context.m_frame.m_queue.GetOpaqueItems();
+        const bool isDrawn = isRingAvailable && m_itemDrawer.Draw(context, items, tiles);
 
         // 影を落とす追加の描き手（草木など。b③）。物の要求を描けたフレームだけ呼ぶ（リングか物の表が溢れたら、ここから後は描かない）
         if (isDrawn) {
@@ -100,8 +103,9 @@ namespace Engine {
         }
 
         // 影の深度を読む状態へ遷移させ、描く先を出力へ戻す（遷移は BindBackBuffer がこの束のリストに出す。場面の束は別のリストで、ExecuteCommandLists の順で
-        // この後に実行される。読む Lit と Toon の Draw は、このバリアの後。7d の ③）
-        context.m_stateTracker.Transition(m_shadowMap.GetDepth(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        // この後に実行される。読む Lit と Toon の Draw は、このバリアの後。7d の ③）。PS の外も読めるようにする（GpuParticlePass の影の計算
+        // GpuParticleShadowCS が、水の粒の影を求めるのに読む。読む側は状態を移さない）
+        context.m_stateTracker.Transition(m_shadowMap.GetDepth(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
         context.BindBackBuffer();
         // テクスチャの番号 4 に影の絵の枡の番号を置く（この束の後のパスのため。ほかの束の頭では RenderSystem が同じ番号を置く）
         const std::uint32_t shadowMapIndex = m_shadowMap.GetDepthSrvIndex();

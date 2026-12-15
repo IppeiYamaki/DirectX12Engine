@@ -6,6 +6,7 @@
 #include <memory>
 
 #include "Engine/Graphics/RenderTarget.h"
+#include "Engine/Render/AntiAliasingMode.h"
 #include "Engine/Render/IRenderPass.h"
 #include "Engine/Render/RenderFrame.h"
 
@@ -25,7 +26,9 @@ namespace Engine {
     ///        Debug のメインの視点は最後の的、編集用の視点は編集用の的）と同じ）。効果と MSAA の有無は見ない（9e1）。編集用の視点は、Scene の窓の上の帯の「ポストエフェクト」を
     ///        外すと効果が全部 off になり、合成は露出 1・切るだけの出口で出す。返さないフレーム（的を作れなかったとき。作り直しの Warn は OnResize などが出す）は D3D12 を
     ///        1 回も呼ばず、場面は出力へ直に描く。PostEffectPass と AmbientOcclusionPass も同じ関数で、同じフレームの同じ値から同じ答えを得る（フレームをまたぐ状態は持たない）。
-    ///        多重サンプル（9aa）: サンプルの数は RenderSystem::GetMsaaSampleCount（Initialize で読み、変わったら OnMsaaSampleCountChanged で受けて的を作り直す。どの視点も同じ数）。
+    ///        多重サンプル（9aa）: サンプルの数は RenderSystem::GetMsaaSampleCount（Initialize で読み、変わったら OnMsaaSampleCountChanged で受けて的を作り直す）。
+    ///        TAA の t2 から、数は視点ごと: 視点のカメラの縁の取り方（PostEffectSettings::m_antiAliasingMode）が Msaa ならエンジンの数、Taa と None なら 1
+    ///        （SelectSceneSampleCount）。Draw の頭で、消す色と同じく、数が組の数と違えば組を作り直す（カメラの欄を変えたときだけ起きる）。
     ///        2 以上なら、描く的を多重サンプルで作り、読む側のために 1 サンプルの的を 2 つ持つ（色の Rgba16Float と、深度の D24S8）。読む側は、多重サンプルの的を直に読まず、
     ///        ResolveColor（PostEffectPass。画面に出る色に合わせて平均する自作の解決。MsaaResolvePS）と ResolveDepth（AmbientOcclusionPass など、深度を読むパス。サンプル 0 を写す。MsaaDepthResolvePS）で
     ///        1 サンプルの的にしてから読む（1 サンプルの絵では、どちらも描く的をそのまま返し、D3D12 を呼ばない）。3 つの的は大きさと作り直しを一緒にする（描く解像度の倍率（8d）を
@@ -61,6 +64,7 @@ namespace Engine {
         [[nodiscard]] const wchar_t* GetMarkerName() const override { return L"SceneTargetPass"; }
         /// @brief 編集用の視点（Debug の Scene の窓）にも描く（8c-2）。
         [[nodiscard]] bool IsDrawnInEditorView() const override { return true; }
+        [[nodiscard]] bool IsDrawnAtRenderSize() const override { return true; } ///< 的は場面を描く大きさ（TaaPass より前。TAA の t3）
         [[nodiscard]] RecordingBatch GetRecordingBatch() const override { return RecordingBatch::Scene; } ///< 場面の束の頭（主が記録する。7d の ③）
 
         /// @brief 対の PostEffectPass があることを知らせる（PostEffectPass が Initialize の終わりに呼ぶ）。
@@ -105,6 +109,8 @@ namespace Engine {
             std::array<float, 4> m_clearColor{};     ///< 描く的を作った消す色（最後に作ったときの、その視点の RenderView のクリア色。作り直しの失敗の後に作るときにも使う）
             int m_width = 0;                         ///< 的の幅（最後に作ろうとした大きさ。サンプルの数が変わったときに、この大きさで作り直す。0 はまだ作っていない組）
             int m_height = 0;                        ///< 的の高さ（m_width と同じく、最後に作ろうとした大きさ）
+            std::uint32_t m_sampleCount = 1;         ///< この組の描く的のサンプルの数（SelectSceneSampleCount(縁の取り方, エンジンの数)。Draw の頭で、視点のカメラから決め直す。TAA の t2）
+            AntiAliasingMode m_antiAliasingMode = AntiAliasingMode::Msaa; ///< この組を最後に描いた視点の縁の取り方（エンジンの数が変わったときに、組の数を決め直すのに使う）
             bool m_hasWarnedCreateFailure = false;   ///< 作り直し（大きさか背景の色かサンプルの数）の失敗を Warn で知らせたか（どれかで作り直せたら消す。FW12-ARC-006）
             bool m_isDepthResolvedThisFrame = false; ///< このフレームに ResolveDepth で深度を解決したか（Draw の頭で消す。途中の的の窓が、古い深度を出さないため。9e1 の a⑤）
         };
@@ -126,7 +132,7 @@ namespace Engine {
         PipelineStateCache* m_pipelineStates = nullptr;                                      ///< 借用（解決の PSO を引く。RenderSystem が持ち、パスより後に手放す）
         std::shared_ptr<Shader> m_colorResolveShader;                                        ///< 標準の MsaaResolve（RenderSystem と共有する）
         std::shared_ptr<Shader> m_depthResolveShader;                                        ///< 標準の MsaaDepthResolve
-        std::uint32_t m_sampleCount = 1;                                                     ///< 描く的のサンプルの数（RenderSystem::GetMsaaSampleCount。どの視点も同じ。9aa）
+        std::uint32_t m_engineSampleCount = 1;                                               ///< エンジンの MSAA の数（RenderSystem::GetMsaaSampleCount。縁の取り方が Msaa の組だけが使う。9aa、TAA の t2）
         bool m_isPostEffectPassAvailable = false;                                            ///< PostEffectPass が SetPostEffectPassAvailable で知らせたか
         bool m_isDepthResolveRequired = false;                                               ///< AO が無くても深度の解決の的を作るか（RequireDepthResolveTarget。E1）
     };

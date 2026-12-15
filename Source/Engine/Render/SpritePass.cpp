@@ -84,9 +84,28 @@ namespace Engine {
         m_shader.reset();
     }
 
+    namespace {
+        /// @brief 並べた列の、窓の解像度で描く物（L-2b。Sort で後ろにまとまる）の始まりの番号。
+        [[nodiscard]] std::size_t FindWindowResolutionStart(std::span<const SpriteItem> items) {
+            const auto it = std::find_if(items.begin(), items.end(), [](const SpriteItem& item) { return item.m_isDrawnAtWindowResolution; });
+            return static_cast<std::size_t>(it - items.begin());
+        }
+    } // namespace
+
     void SpritePass::Draw(RenderContext& context) {
-        ENGINE_ASSERT(m_pipelineStates != nullptr && m_shader != nullptr && m_textShader != nullptr, "SpritePass is not initialized.");
         const std::span<const SpriteItem> items = context.m_frame.m_queue.GetSpriteItems();
+        // 固定の出力の間は、窓の解像度で描く物を除く（引き伸ばしの後に DrawOverFixedOutput が窓へ描く）。off なら全部を出力へ（印の付いた物は後ろなので上に出る）
+        const std::size_t count = context.m_isFixedOutputActive ? FindWindowResolutionStart(items) : items.size();
+        DrawItems(context, items.first(count), false, FixedOutputRect{}, 0, 0);
+    }
+
+    void SpritePass::DrawOverFixedOutput(RenderContext& context, const FixedOutputRect& rect, int fixedOutputWidth, int fixedOutputHeight) {
+        const std::span<const SpriteItem> items = context.m_frame.m_queue.GetSpriteItems();
+        DrawItems(context, items.subspan(FindWindowResolutionStart(items)), true, rect, fixedOutputWidth, fixedOutputHeight);
+    }
+
+    void SpritePass::DrawItems(RenderContext& context, std::span<const SpriteItem> items, bool mapToWindow, const FixedOutputRect& rect, int fixedOutputWidth, int fixedOutputHeight) {
+        ENGINE_ASSERT(m_pipelineStates != nullptr && m_shader != nullptr && m_textShader != nullptr, "SpritePass is not initialized.");
         const int width = context.m_outputWidth;
         const int height = context.m_outputHeight;
         // 四角が無いか、出力が 0 の大きさなら、命令を何も積まない（窓の無い使い手と、大きさを作り直せなかったときの守り）
@@ -117,7 +136,8 @@ namespace Engine {
             const SpriteItem& item = items[i];
             SpriteInstance& instance = instances[i];
             for (std::size_t corner = 0; corner < instance.m_corners.size(); ++corner) {
-                instance.m_corners[corner] = ToClipSpace(item.m_corners[corner], widthPixels, heightPixels);
+                const Vector2 pixel = mapToWindow ? MapFixedOutputPointToWindow(rect, fixedOutputWidth, fixedOutputHeight, item.m_corners[corner]) : item.m_corners[corner];
+                instance.m_corners[corner] = ToClipSpace(pixel, widthPixels, heightPixels);
             }
             instance.m_uvRect = item.m_uvRect;
             instance.m_color = item.m_color;

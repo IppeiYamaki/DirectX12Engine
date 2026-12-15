@@ -27,6 +27,9 @@ class DemoSakuraScene final : public PhotoScene {
 public:
     explicit DemoSakuraScene(const PhotoContext& context);
 
+    /// @brief この場面の間だけ MSAA を 2 にする（草と森の重さで 16 ms に収めるため。2026-12-11。出るときに PhotoController が元の数に戻す）。
+    [[nodiscard]] PhotoRenderOverrides GetRenderOverrides() const override;
+
 private:
     void BuildScene() override;
     void OnVariantKey(std::size_t index) override;

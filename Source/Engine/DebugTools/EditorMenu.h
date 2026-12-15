@@ -40,7 +40,11 @@ namespace Engine {
         std::function<bool()> m_isChecked;              ///< チェックの印（無ければ印を出さない）
         std::function<bool()> m_isEnabled;              ///< 押せるか（無ければいつも押せる）
         std::function<void(DebugLanguage)> m_showContents; ///< 項目の代わりに、中身を自分で出す（配置の一覧のような、数の変わる項目。ImGui::MenuItem を呼ぶ）
+        std::uint32_t m_owner = 0;                      ///< 持ち主の印（0 なら、足したときの EditorMenu::SetOwnerForNewItems の値を付ける。エンジン化の E4 ②）
     };
+
+    /// @brief Game が足した項目の持ち主の印（Application が IGame::OnInitialize の間に付け、Game の DLL の差し替えでまとめて外す。エンジン化の E4 ②）。
+    inline constexpr std::uint32_t kEditorMenuGameOwner = 1;
 
     /// @brief エディターのメニューの帯（Unity の File・Edit・Assets・GameObject・Component・Window・Help）。項目は登録の口で足す（エンジン化の E0b）。
     /// @note  DebugImGuiSystem が持ち、NewFrame で、一番上の帯（▷ □）の前に出す（ImGui は先に作った帯を上に積む）。Engine の窓は Application が、
@@ -50,6 +54,13 @@ namespace Engine {
     public:
         /// @brief 項目を足す（並びは m_menu、下のメニュー、m_order の順。同じ値は足した順）。
         void AddItem(EditorMenuItem item);
+
+        /// @brief この後に足す項目に付ける持ち主の印（0 は Engine。エンジン化の E4 ②）。項目の m_owner が 0 でなければ、その値のまま。
+        void SetOwnerForNewItems(std::uint32_t owner) { m_ownerForNewItems = owner; }
+
+        /// @brief 持ち主の印が owner の項目を全部外す（Game の DLL を差し替える前に、古い Game の関数を指す項目を残さない。エンジン化の E4 ②）。
+        /// @return 外した項目の数
+        std::size_t RemoveItemsOf(std::uint32_t owner);
 
         /// @brief その一番上のメニューに項目があるか（項目の無いメニューは帯に出さない）。
         [[nodiscard]] bool HasItems(EditorMenuKind menu) const;
@@ -77,6 +88,7 @@ namespace Engine {
         static void ShowItem(const EditorMenuItem& item, DebugLanguage language);
 
         std::vector<EditorMenuItem> m_items; ///< 並べた順（AddItem が入れる所を決める）
+        std::uint32_t m_ownerForNewItems = 0; ///< AddItem が付ける持ち主の印（SetOwnerForNewItems）
         std::function<std::string(DebugLanguage)> m_statusTextSource; ///< 帯の右の端の文字（SetStatusTextSource）
         std::function<std::string(DebugLanguage)> m_statusButtonLabel; ///< 帯の右のボタンの文字（SetStatusButton）
         std::function<void()> m_onStatusButton;                         ///< そのボタンを押したとき

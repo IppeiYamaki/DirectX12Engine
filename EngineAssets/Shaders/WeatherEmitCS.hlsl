@@ -121,8 +121,8 @@ void main(uint3 id : SV_DispatchThreadID)
         return;
     }
     RWByteAddressBuffer hits = ResourceDescriptorHeap[GetComputeIndex(WEATHER_SLOT_HITS)];
-    // 空きが少なければ生まない（読んでから取るまでに数が動いても、余白が吸う）
-    if ((int)hits.Load(GPU_PARTICLE_HITS_FREE_COUNT) < (int)g_weMinFree)
+    // 空きが少なければ生まない（読んでから取るまでに数が動いても、余白が吸う。決まった順が on の間は、空きの列を使わないので見ない）
+    if (!IsGpuParticleDeterministicOrder(hits) && (int)hits.Load(GPU_PARTICLE_HITS_FREE_COUNT) < (int)g_weMinFree)
     {
         return;
     }
@@ -161,8 +161,8 @@ void main(uint3 id : SV_DispatchThreadID)
         {
             // しずく: 伸ばした板が、強い重さで落ちる（命 0.25〜0.35 秒）
             const float3 position = center + (float3(NextWeatherRandom(seed), NextWeatherRandom(seed), NextWeatherRandom(seed)) - 0.5f) * 0.3f;
-            EmitGpuParticle(particles, freeList, hits, position, direction * speed * (0.6f + 0.6f * NextWeatherRandom(seed)), 0.25f + 0.1f * NextWeatherRandom(seed),
-                            GPU_PARTICLE_KIND_WATERFALL_SPRAY);
+            EmitGpuParticleAt(particles, freeList, hits, position, direction * speed * (0.6f + 0.6f * NextWeatherRandom(seed)), 0.25f + 0.1f * NextWeatherRandom(seed),
+                              GPU_PARTICLE_KIND_WATERFALL_SPRAY, index);
             return;
         }
         layerPick -= rates.x;
@@ -170,8 +170,8 @@ void main(uint3 id : SV_DispatchThreadID)
         {
             // 密なしぶき: 弱めに飛ばし、漂いながら削れて消える（命 0.6〜1.0 秒）
             const float3 position = center + (float3(NextWeatherRandom(seed), NextWeatherRandom(seed), NextWeatherRandom(seed)) - 0.5f) * 0.5f;
-            EmitGpuParticleWithFlags(particles, freeList, hits, position, direction * speed * (0.2f + 0.25f * NextWeatherRandom(seed)), 0.6f + 0.4f * NextWeatherRandom(seed),
-                                     GPU_PARTICLE_KIND_SPRAY_CLOUD, EncodeGpuParticleCloudSizeScale(g_weSprayDepths[sourceIndex].w));
+            EmitGpuParticleWithFlagsAt(particles, freeList, hits, position, direction * speed * (0.2f + 0.25f * NextWeatherRandom(seed)), 0.6f + 0.4f * NextWeatherRandom(seed),
+                                       GPU_PARTICLE_KIND_SPRAY_CLOUD, EncodeGpuParticleCloudSizeScale(g_weSprayDepths[sourceIndex].w), index);
             return;
         }
         layerPick -= rates.y;
@@ -181,13 +181,13 @@ void main(uint3 id : SV_DispatchThreadID)
             const float angle = NextWeatherRandom(seed) * 6.2831853f;
             const float radius = sqrt(NextWeatherRandom(seed)) * 0.8f;
             const float3 position = center + float3(cos(angle) * radius, 0.02f, sin(angle) * radius);
-            EmitGpuParticle(particles, freeList, hits, position, float3(launch.x, 0.0f, launch.z) * 0.15f, 1.0f + NextWeatherRandom(seed), GPU_PARTICLE_KIND_FOAM_RING);
+            EmitGpuParticleAt(particles, freeList, hits, position, float3(launch.x, 0.0f, launch.z) * 0.15f, 1.0f + NextWeatherRandom(seed), GPU_PARTICLE_KIND_FOAM_RING, index);
             return;
         }
         // 霧: 大きく遅く、ゆっくり昇る（命 3.5〜4.5 秒）
         const float3 position = center + (float3(NextWeatherRandom(seed), NextWeatherRandom(seed) * 0.5f, NextWeatherRandom(seed)) - 0.5f) * 1.0f;
-        EmitGpuParticle(particles, freeList, hits, position, direction * speed * 0.08f + float3(0.0f, 0.3f, 0.0f), 3.5f + NextWeatherRandom(seed),
-                        GPU_PARTICLE_KIND_WATERFALL_MIST);
+        EmitGpuParticleAt(particles, freeList, hits, position, direction * speed * 0.08f + float3(0.0f, 0.3f, 0.0f), 3.5f + NextWeatherRandom(seed),
+                          GPU_PARTICLE_KIND_WATERFALL_MIST, index);
         return;
     }
     if (index >= g_weRainCount + g_weSnowCount)
@@ -200,7 +200,7 @@ void main(uint3 id : SV_DispatchThreadID)
         const float3 position = source.xyz + float3(cos(angle) * radius, 0.1f, sin(angle) * radius);
         const float3 velocity = float3((NextWeatherRandom(seed) - 0.5f) * 1.6f, 2.0f + NextWeatherRandom(seed) * 2.0f, (NextWeatherRandom(seed) - 0.5f) * 1.6f) + g_weWind * 0.5f;
         const float life = 1.5f + NextWeatherRandom(seed);
-        EmitGpuParticle(particles, freeList, hits, position, velocity, life, GPU_PARTICLE_KIND_EMBER);
+        EmitGpuParticleAt(particles, freeList, hits, position, velocity, life, GPU_PARTICLE_KIND_EMBER, index);
         return;
     }
     const bool isSnow = index >= g_weRainCount;
@@ -228,5 +228,5 @@ void main(uint3 id : SV_DispatchThreadID)
     const float3 velocity = float3(0.0f, -speed, 0.0f) + g_weWind;
     // 命は、箱の底まで落ちる時間（箱の中の高さが一様なので、箱の中の粒の数が高さで偏らない）
     const float life = clamp(fallHeight / speed, 0.05f, WEATHER_MAX_LIFE);
-    EmitGpuParticle(particles, freeList, hits, float3(groundPoint.x, y, groundPoint.y), velocity, life, isSnow ? GPU_PARTICLE_KIND_SNOW : GPU_PARTICLE_KIND_RAIN);
+    EmitGpuParticleAt(particles, freeList, hits, float3(groundPoint.x, y, groundPoint.y), velocity, life, isSnow ? GPU_PARTICLE_KIND_SNOW : GPU_PARTICLE_KIND_RAIN, index);
 }

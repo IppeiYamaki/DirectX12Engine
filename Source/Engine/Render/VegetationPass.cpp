@@ -87,6 +87,9 @@ namespace Engine {
         // 木の版（b③ の風。無ければ木の型を描かない。Error は標準のシェーダーの読み込みが出す）
         m_treeShader = renderSystem.GetStandardShader(StandardShader::VegetationTree);
         m_treeShadowShader = renderSystem.GetStandardShader(StandardShader::VegetationTreeShadow);
+        // 速度の版（TAA の t2-6。無ければ草木の速度を描かない。Error は標準のシェーダーの読み込みが出す）
+        m_velocityShader = renderSystem.GetStandardShader(StandardShader::MotionVectorVegetation);
+        m_velocityTreeShader = renderSystem.GetStandardShader(StandardShader::MotionVectorVegetationTree);
         // 流れるノイズの絵（作れなければ Error を出し、波なしで揺らす）
         {
             const std::vector<std::uint8_t> pixels = BuildVegetationWindNoise(0x9E2Bu);
@@ -130,6 +133,8 @@ namespace Engine {
         m_shadowShader.reset();
         m_treeShader.reset();
         m_treeShadowShader.reset();
+        m_velocityShader.reset();
+        m_velocityTreeShader.reset();
         m_windNoise.reset();
         if (m_device != nullptr) {
             // GPU がまだ使っているかもしれないので、遅延解放で手放す（FW12-GPU-003）
@@ -174,6 +179,7 @@ namespace Engine {
             desc.m_boundingRadius = item.m_boundingRadius;
             desc.m_lodDistances = item.m_lodDistances;
             desc.m_maxDistance = item.m_maxDistance;
+            desc.m_thinning = item.m_thinning;
             desc.m_instanceCount = item.m_instanceCount;
             desc.m_instanceCapacity = item.m_instanceCapacity;
             desc.m_variantCount = item.m_variantCount;
@@ -333,6 +339,100 @@ namespace Engine {
             }
         }
     }
+    void VegetationPass::DrawVelocity(RenderContext& context) {
+        // 風で揺れる型（木の型か、曲がりの倍率のある型で、強さが 0 より大きい物）だけ。止まった草木の速度は、1 段目のカメラの動きだけの速度のままでよい
+        const auto isWindy = [](const VegetationItem& item) { return item.m_windStrength > 0.0f && (item.m_hasTreeWind || item.m_windBend > 0.0f); };
+        ResourceStateTracker& tracker = context.m_stateTracker;
+        bool hasWindyItem = false;
+        for (const PreparedItem& prepared : m_prepared) {
+            if (prepared.m_isReady && isWindy(*prepared.m_item)) {
+                tracker.Transition(*prepared.m_visibleState, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+                tracker.Transition(*prepared.m_argumentsState, D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT);
+                hasWindyItem = true;
+            }
+        }
+        if (!hasWindyItem) {
+            return;
+        }
+        ID3D12GraphicsCommandList* const commandList = context.m_commandList;
+        tracker.Flush(commandList);
+        UploadRing& ring = context.m_device.GetUploadRing();
+        const std::uint32_t noiseSrvIndex = m_windNoise != nullptr ? m_windNoise->GetSrvIndex() : 0;
+        // 速度の的（1 サンプル、深度なし）に、深度のテストを使わずに描く（MotionVectorPass の 2 段目と同じ決まり）
+        PipelineStateKey key{};
+        key.m_depthStencil = DepthStencilStateType::Disabled;
+        key.m_blend = BlendStateType::Opaque;
+        key.m_topology = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+        key.m_renderTargetFormat = context.GetTargetColorFormat();
+        key.m_depthFormat = DXGI_FORMAT_UNKNOWN;
+        key.m_sampleCount = 1;
+        ID3D12PipelineState* boundPipelineState = nullptr;
+        const Mesh* boundMesh = nullptr;
+        for (const PreparedItem& prepared : m_prepared) {
+            if (!prepared.m_isReady || !isWindy(*prepared.m_item)) {
+                continue;
+            }
+            const VegetationItem& item = *prepared.m_item;
+            const Material& material = *item.m_material;
+            const Shader* const shader = item.m_hasTreeWind ? m_velocityTreeShader.get() : m_velocityShader.get();
+            if (shader == nullptr) {
+                continue;
+            }
+            key.m_shader = shader;
+            key.m_shaderVersion = shader->GetVersion();
+            key.m_rasterizer = material.IsDoubleSided() ? RasterizerStateType::CullNone : RasterizerStateType::CullBack;
+            ID3D12PipelineState* const pipelineState = m_pipelineStates->FindOrCreate(key);
+            if (pipelineState == nullptr) {
+                continue; // 作れない鍵（Error は PipelineStateCache が鍵ごとに 1 回出す）
+            }
+            if (pipelineState != boundPipelineState) {
+                commandList->SetPipelineState(pipelineState);
+                boundPipelineState = pipelineState;
+            }
+            if (!context.BindObject(item.m_objectIndex)) {
+                break; // 物の表を書けなかったフレーム（Error は UploadRing が出す）
+            }
+            // 切り抜きの穴を捨てる基本色の絵（番号 5 の場面の深度は、Material の番号の位置と重ならない）
+            BindMaterialTextureIndices(commandList, material, *m_whiteTexture, false);
+            MaterialCB materialConstants = MakeMaterialConstants(material, false, false);
+            WriteWindConstants(materialConstants, item, noiseSrvIndex);
+            materialConstants.g_custom[3].y = item.m_previousWindFlow.x; // 前のフレームの流れるノイズのずらし（LoadPreviousVegetationWind）
+            materialConstants.g_custom[3].z = item.m_previousWindFlow.y;
+            bool isRingFull = false;
+            for (std::uint32_t group = 0; group < prepared.m_groupCount; ++group) {
+                const Mesh* const mesh = item.m_groupMeshes[group];
+                if (mesh == nullptr || mesh->GetIndexCount() == 0) {
+                    continue;
+                }
+                materialConstants.g_custom[0] = Vector4(static_cast<float>(item.m_instances->GetSrvIndex()), static_cast<float>(item.m_visibleInstances->GetSrvIndex()),
+                    static_cast<float>(group), static_cast<float>(item.m_instanceCapacity));
+                if (!m_materialConstants.WriteAndBind(ring, commandList, kRootParameterMaterialCB, materialConstants)) {
+                    isRingFull = true;
+                    break;
+                }
+                if (mesh != boundMesh) {
+                    mesh->Bind(commandList);
+                    if (item.m_hasTreeWind) {
+                        mesh->BindVegetationWind(commandList);
+                    }
+                    boundMesh = mesh;
+                }
+                commandList->ExecuteIndirect(m_commandSignature.Get(), 1, item.m_drawArguments->GetResource(), static_cast<UINT64>(group) * sizeof(VegetationDrawArguments), nullptr, 0);
+            }
+            if (isRingFull) {
+                break; // リングが溢れた（Error は UploadRing が出す）。この要求から後を描かない
+            }
+        }
+        // 見える列と引数を COMMON へ戻す（GpuBuffer の状態の決まり）
+        for (const PreparedItem& prepared : m_prepared) {
+            if (prepared.m_isReady && isWindy(*prepared.m_item)) {
+                tracker.Transition(*prepared.m_visibleState, D3D12_RESOURCE_STATE_COMMON);
+                tracker.Transition(*prepared.m_argumentsState, D3D12_RESOURCE_STATE_COMMON);
+            }
+        }
+        tracker.Flush(commandList);
+    }
+
     void VegetationPass::WriteWindConstants(MaterialCB& constants, const VegetationItem& item, std::uint32_t noiseSrvIndex) {
         // 並びは VegetationWind.hlsli の LoadVegetationWind（[1].x は群の LOD の段なので、yzw から）。番号は float の値で渡す（2^24 より小さい整数）
         constants.g_custom[1].y = item.m_windDirection.x;
@@ -340,6 +440,10 @@ namespace Engine {
         constants.g_custom[1].w = item.m_windStrength;
         constants.g_custom[2] = Vector4(item.m_windFlow.x, item.m_windFlow.y, item.m_windBend, item.m_windBendHeight);
         constants.g_custom[3] = Vector4(static_cast<float>(noiseSrvIndex), 0.0f, 0.0f, 0.0f);
+    }
+
+    bool VegetationPass::HasShadowCasters(const RenderFrame& frame) const {
+        return m_shadowShader != nullptr && std::ranges::any_of(frame.m_queue.GetVegetationItems(), [](const VegetationItem& item) { return item.m_shouldCastShadows; });
     }
 
     void VegetationPass::DrawShadowCasters(RenderContext& context, const ShadowCasterTargets& targets) const {
@@ -397,8 +501,9 @@ namespace Engine {
                 desc.m_viewProjection = targets.m_viewProjections[cascade];
                 desc.m_cameraPosition = cameraPosition;
                 desc.m_boundingRadius = item.m_boundingRadius;
-                desc.m_lodDistances = item.m_lodDistances;
+                desc.m_lodDistances = ShiftVegetationLodDistances(item.m_lodDistances, item.m_shadowLodShift); // 影は型の段だけ粗く（T1）
                 desc.m_maxDistance = item.m_maxDistance;
+                desc.m_thinning = item.m_thinning;
                 desc.m_instanceCount = item.m_instanceCount;
                 desc.m_instanceCapacity = item.m_instanceCapacity;
                 desc.m_variantCount = item.m_variantCount;

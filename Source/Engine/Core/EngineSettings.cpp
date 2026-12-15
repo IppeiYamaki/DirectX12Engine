@@ -3,6 +3,9 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <optional>
+#include <string>
+#include <string_view>
 
 #include "Engine/Utility/Logger.h"
 
@@ -49,8 +52,7 @@ namespace Engine {
         JsonValue window = JsonValue::MakeObject();
         window.Set("width", m_windowWidth).Set("height", m_windowHeight).Set("fullscreen", m_isFullscreen).Set("maximized", m_isMaximized);
         JsonValue graphics = JsonValue::MakeObject();
-        graphics.Set("msaa", m_msaaSampleCount).Set("lodBias", m_lodBias).Set("frameLatencyWaitable", m_isFrameLatencyWaitable).Set("maxFrameLatency", m_maxFrameLatency)
-            .Set("gpuUploadHeap", m_isGpuUploadHeapEnabled).Set("renderGraph", m_isRenderGraphEnabled).Set("presentInterval", m_presentInterval);
+        graphics.Set("msaa", m_msaaSampleCount).Set("lodBias", m_lodBias).Set("frameLatencyWaitable", m_isFrameLatencyWaitable).Set("maxFrameLatency", m_maxFrameLatency).Set("gpuUploadHeap", m_isGpuUploadHeapEnabled).Set("renderGraph", m_isRenderGraphEnabled).Set("presentInterval", m_presentInterval).Set("meshShaderPath", std::string(ToSettingName(m_meshShaderPath)));
         JsonValue audio = JsonValue::MakeObject();
         audio.Set("master", m_masterVolume).Set("music", m_musicVolume).Set("effects", m_effectsVolume);
         JsonValue debug = JsonValue::MakeObject();
@@ -60,6 +62,10 @@ namespace Engine {
             recentScenes.Add(JsonValue(path));
         }
         debug.Set("recentScenes", std::move(recentScenes));
+        // 保存したら裏でビルドして差し替えるか（エンジン化の E4 ③）。既定（true）と違うときだけ書く（既定の settings.json の形を変えないため。無ければ読むときに true）
+        if (!m_debugAutoReloadScripts) {
+            debug.Set("autoReloadScripts", false);
+        }
         JsonValue data = JsonValue::MakeObject();
         data.Set("window", std::move(window));
         data.Set("vsync", m_isVSyncEnabled);
@@ -97,6 +103,15 @@ namespace Engine {
             settings.m_isGpuUploadHeapEnabled = graphics->GetMemberBool("gpuUploadHeap", defaults.m_isGpuUploadHeapEnabled);
             // 後処理を Render Graph の道で描くか（Backlog 16。無い項目と型の違う値は既定）
             settings.m_isRenderGraphEnabled = graphics->GetMemberBool("renderGraph", defaults.m_isRenderGraphEnabled);
+            // メッシュシェーダーの道（DOD-2 の ⑩。無い項目と型の違う値は既定。知らない文字は既定にして Warn）
+            const std::string_view meshShaderPath = graphics->GetMemberString("meshShaderPath", ToSettingName(defaults.m_meshShaderPath));
+            if (const std::optional<MeshShaderPathMode> mode = ParseMeshShaderPathMode(meshShaderPath)) {
+                settings.m_meshShaderPath = *mode;
+            }
+            else {
+                ENGINE_LOG_WARN(std::format("settings: graphics.meshShaderPath '{}' is unknown (auto, on or off) and '{}' is used.", meshShaderPath, ToSettingName(defaults.m_meshShaderPath)));
+                settings.m_meshShaderPath = defaults.m_meshShaderPath;
+            }
             const int maxFrameLatency = graphics->GetMemberInt("maxFrameLatency", defaults.m_maxFrameLatency);
             settings.m_maxFrameLatency = std::clamp(maxFrameLatency, kMinMaxFrameLatency, kMaxMaxFrameLatency);
             if (settings.m_maxFrameLatency != maxFrameLatency) {
@@ -127,6 +142,8 @@ namespace Engine {
             // 既定のエディターの名前（レーン J）。空の文字は既定に戻す（正しい名前かは、Debug の窓が見つけたエディターと比べる）
             const std::string_view codeEditor = debug->GetMemberString("codeEditor", defaults.m_debugCodeEditor);
             settings.m_debugCodeEditor = codeEditor.empty() ? defaults.m_debugCodeEditor : std::string(codeEditor);
+            // 保存したら裏でビルドして差し替えるか（エンジン化の E4 ③。無ければ既定の true）
+            settings.m_debugAutoReloadScripts = debug->GetMemberBool("autoReloadScripts", defaults.m_debugAutoReloadScripts);
             // 最近の Scene（エンジン化の E2 ⑤）。文字でない物と空の文字は飛ばし、上限で切る（ファイルがあるかは、メニューが出すときに見る）
             settings.m_debugRecentScenes.clear();
             if (const JsonValue* recentScenes = debug->Find("recentScenes"); recentScenes != nullptr && recentScenes->IsArray()) {

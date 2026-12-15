@@ -21,6 +21,7 @@
 #include "Engine/Graphics/Mesh.h"
 #include "Engine/Graphics/MorphOffsetStream.h"
 #include "Engine/Graphics/SkinnedRaytracingResources.h"
+#include "Engine/Platform/Time.h"
 #include "Engine/Scene/Components/MeshRenderer.h"
 #include "Engine/Scene/EngineServices.h"
 #include "Engine/Scene/GameObject.h"
@@ -1320,7 +1321,20 @@ namespace Engine {
         m_isPoseDirty = false;
     }
 
+    std::span<const Vector4> Animator::GetPreviousSkinRows() const {
+        // このフレームの LateUpdate で写した物だけ（このフレームに回していなければ、写しは 2 つ以上前の行かもしれない）
+        if (!m_hasPreviousSkinRows || m_previousSkinRowsFrame != Time::GetFrameCount() + 1 || m_previousSkinRows.size() != m_skinRows.size()) {
+            return {};
+        }
+        return m_previousSkinRows;
+    }
+
     void Animator::LateUpdate(float deltaTime) {
+        // 前のフレームのスキンの行を、このフレームの計算が書き直す前に写す（モーションベクトル。TAA の t2-5。前のフレームにも写していれば、その行が前のフレームに描いた行）
+        const std::uint64_t frame = Time::GetFrameCount() + 1;
+        m_hasPreviousSkinRows = m_previousSkinRowsFrame != 0 && m_previousSkinRowsFrame + 1 == frame && m_previousSkinRows.size() == m_skinRows.size();
+        m_previousSkinRows.assign(m_skinRows.begin(), m_skinRows.end());
+        m_previousSkinRowsFrame = frame;
         // 慣性化の速さのために、前のフレームに置いた姿勢を覚える（InertializeMotion が、この写しと、このフレームに置く姿勢の差を、この deltaTime で割る）
         if (m_skeleton != nullptr) {
             const std::size_t boneCount = m_skinRows.size() / kRowsPerBone;

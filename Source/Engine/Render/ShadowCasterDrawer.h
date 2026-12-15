@@ -11,6 +11,7 @@
 
 namespace Engine {
     struct RenderContext;
+    struct RenderFrame;
 
     /// @brief 影の段ごとの描く先（ShadowPass が IShadowCasterDrawer::DrawShadowCasters に渡す。9 の段の 9e2n の b③）。
     /// @note  どの並びも段の数（m_cascadeCount）だけ使う。段の行列の定数は、ShadowPass がこのフレームのこの視点の分を書き終えた物（置くだけにする）。
@@ -32,5 +33,8 @@ namespace Engine {
         virtual ~IShadowCasterDrawer() = default;
         /// @brief 今の視点（RenderContext::GetView）の、段ごとの影を描く。
         virtual void DrawShadowCasters(RenderContext& context, const ShadowCasterTargets& targets) const = 0;
+        /// @brief このフレームに影の絵へ描く物があるか（RenderSystem::Draw が主のスレッドで、フレームの頭に呼ぶ。レイの影のフレームで、草木の影の絵を
+        ///        作って重ねるかを決める。T1 の形 M）。D3D12 を呼ばない。
+        [[nodiscard]] virtual bool HasShadowCasters(const RenderFrame& frame) const = 0;
     };
 } // namespace Engine

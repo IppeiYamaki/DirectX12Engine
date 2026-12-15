@@ -1,5 +1,6 @@
 #include "Engine/Scene/Reflection/TypeRegistry.h"
 
+#include <deque>
 #include <format>
 #include <map>
 #include <mutex>
@@ -10,10 +11,12 @@
 
 namespace Engine {
     namespace {
-        /// @brief 登録の表。std::map の値は動かないので、引いた物のポインタを返してよい。
+        /// @brief 登録の表。型の情報は m_storage に置いて消さない（std::deque の後ろに足しても、前の要素は動かない）ので、引いた物のポインタを返してよい。
+        ///        外した型（Game の DLL の差し替え。エンジン化の E4 ②）も m_storage に残し、引く表（m_byName と m_byTypeValue）からだけ外す。
         struct ComponentTypeTable {
             std::mutex m_mutex;
-            std::map<std::string, ComponentTypeRegistration, std::less<>> m_byName;
+            std::deque<ComponentTypeRegistration> m_storage;
+            std::map<std::string, const ComponentTypeRegistration*, std::less<>> m_byName;
             std::unordered_map<std::uint32_t, const ComponentTypeRegistration*> m_byTypeValue; ///< 鍵は ComponentTypeId::GetValue()
         };
 
@@ -40,13 +43,14 @@ namespace Engine {
         }
         ComponentTypeTable& table = GetTable();
         const std::scoped_lock lock(table.m_mutex);
-        const auto [it, isInserted] = table.m_byName.emplace(std::string(name), registration);
-        if (!isInserted) {
-            ENGINE_LOG_ERROR(std::format("failed: The component type '{}' is already registered (registered in {}, again in {}).", name, it->second.m_sourceFile,
+        if (const auto found = table.m_byName.find(name); found != table.m_byName.end()) {
+            ENGINE_LOG_ERROR(std::format("failed: The component type '{}' is already registered (registered in {}, again in {}).", name, found->second->m_sourceFile,
                 registration.m_sourceFile));
             return false;
         }
-        table.m_byTypeValue[registration.m_typeId.GetValue()] = &it->second;
+        const ComponentTypeRegistration& stored = table.m_storage.emplace_back(registration);
+        table.m_byName.emplace(std::string(name), &stored);
+        table.m_byTypeValue[stored.m_typeId.GetValue()] = &stored;
         return true;
     }
 
@@ -54,7 +58,7 @@ namespace Engine {
         ComponentTypeTable& table = GetTable();
         const std::scoped_lock lock(table.m_mutex);
         const auto it = table.m_byName.find(name);
-        return it != table.m_byName.end() ? &it->second : nullptr;
+        return it != table.m_byName.end() ? it->second : nullptr;
     }
 
     const ComponentTypeRegistration* TypeRegistry::FindComponent(ComponentTypeId typeId) {
@@ -70,7 +74,7 @@ namespace Engine {
         std::vector<const ComponentTypeRegistration*> result;
         result.reserve(table.m_byName.size());
         for (const auto& [name, registration] : table.m_byName) {
-            result.push_back(&registration);
+            result.push_back(registration);
         }
         return result;
     }
@@ -79,6 +83,40 @@ namespace Engine {
         ComponentTypeTable& table = GetTable();
         const std::scoped_lock lock(table.m_mutex);
         return table.m_byName.size();
+    }
+
+    std::vector<const ComponentTypeRegistration*> TypeRegistry::RetireComponentsIf(const std::function<bool(const ComponentTypeRegistration&)>& predicate) {
+        ComponentTypeTable& table = GetTable();
+        const std::scoped_lock lock(table.m_mutex);
+        std::vector<const ComponentTypeRegistration*> retired;
+        for (auto it = table.m_byName.begin(); it != table.m_byName.end();) {
+            if (predicate(*it->second)) {
+                retired.push_back(it->second);
+                table.m_byTypeValue.erase(it->second->m_typeId.GetValue());
+                it = table.m_byName.erase(it);
+            }
+            else {
+                ++it;
+            }
+        }
+        return retired;
+    }
+
+    std::size_t TypeRegistry::ReinstateComponents(const std::vector<const ComponentTypeRegistration*>& registrations) {
+        ComponentTypeTable& table = GetTable();
+        const std::scoped_lock lock(table.m_mutex);
+        std::size_t reinstated = 0;
+        for (const ComponentTypeRegistration* registration : registrations) {
+            const std::string_view name = registration->m_typeId.GetName();
+            if (table.m_byName.contains(name)) {
+                ENGINE_LOG_WARN(std::format("The component type '{}' is not reinstated: a type with the same name is registered.", name));
+                continue;
+            }
+            table.m_byName.emplace(std::string(name), registration);
+            table.m_byTypeValue[registration->m_typeId.GetValue()] = registration;
+            ++reinstated;
+        }
+        return reinstated;
     }
 
     Component* TypeRegistry::AddComponentByName(GameObject& object, std::string_view name) {

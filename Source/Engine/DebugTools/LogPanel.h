@@ -5,7 +5,10 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <set>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include "Engine/Utility/DebugLanguage.h"
@@ -42,6 +45,9 @@ namespace Engine {
 
         /// @brief 窓を出すか（メニューの帯の「窓 > ログの窓」と、窓の × で切り替える。エンジン化の E0b）。
         void SetEnabled(bool isEnabled) { m_isEnabled = isEnabled; }
+
+        /// @brief 行のダブルクリックで呼ぶ口を置く（行の文を渡す。ビルドの誤りの行から、エディターのその行を開くのに使う。エンジン化の E4 ③）。
+        void SetLineOpener(std::function<void(std::string_view)> opener) { m_lineOpener = std::move(opener); }
         [[nodiscard]] bool IsEnabled() const { return m_isEnabled; }
 
         /// @brief 窓を出さずに、新しい行を溜めから写して数えるだけにする（Game の窓の最大表示の間。溜めの容量を越えて取りこぼさないように、毎フレーム呼ぶ）。
@@ -75,6 +81,7 @@ namespace Engine {
         std::size_t m_warnCount = 0;                               ///< 「消す」からの Warn の行の数
         std::size_t m_errorCount = 0;                              ///< 「消す」からの Error の行の数
         bool m_isEnabled = true;                                   ///< 窓を出すか（起動時は出す）
+        std::function<void(std::string_view)> m_lineOpener;        ///< 行のダブルクリックで呼ぶ口（SetLineOpener。無ければ何もしない）
         bool m_hasUnshownNewEntries = false;                       ///< 窓を出さずに写した新しい行があるか（CollectWithoutWindow。次の Show が、新しい行として扱う）
         double m_lastCopyTime = -1.0;                              ///< 最後にコピーした時刻（ImGui::GetTime。「コピーした」を出す間に使う。負は無し）
         std::size_t m_lastCopyLineCount = 0;                       ///< 最後にコピーした行の数

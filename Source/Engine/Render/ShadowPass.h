@@ -20,6 +20,8 @@ namespace Engine {
     ///        RenderSystem::RestoreFrameBindings も RenderContext に覚えた番号で置き直す）。D3D11 と違い、次のフレームの頭で影の絵を外す物は無い
     ///        （描く先に置く前に、遷移で状態を替えるため）。段が 0 個（影を落とす光が無いか、影の距離が近い面より手前）のフレームは、何も描かず、遷移もせず、
     ///        番号 4 も置かない（Lit と Toon は段 0 個なら影の絵を読まない。番号 4 は RenderSystem が Draw の頭に置いた白のまま）。
+    ///        レイの影のフレームは、草木の影の絵を重ねる視点（RenderViewFrame::m_isVegetationShadowMapActive）だけ、物の要求を描かずに、影の描き手（草木）だけを
+    ///        草木の影の距離の段へ描く（物の影はレイが付ける。T1 の形 M）。ほかのレイの影のフレームは描かない。
     ///        Initialize で RenderSystem に、影のパスがあることを知らせる（SetShadowPassAvailable。Finalize で取り消す）。
     ///        骨でスキンする物（スキンの行のある要求）は、Shadow のスキンの版（ShadowSkinnedVS）で描き、スロット 2・3 と b4 は SkinnedDrawBindings で置く
     ///        （物ごとに段のループの前で 1 回。4 つの段で同じ骨の行を使う）。版が無ければ、休みの姿勢の影にならないように、その要求は描かない（FW11 と同じ）。

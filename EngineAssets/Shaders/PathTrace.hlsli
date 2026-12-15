@@ -38,8 +38,23 @@ cbuffer PathTraceBuffer : register(b13)
     uint g_ptEnvironmentMapIndex;   // 環境のキューブマップの SRV の枡の番号
     uint g_ptWetnessTableOffset;    // 幾何ごとの濡れの表（float4 × 幾何の数）の、リングの頭からのバイトの位置（濡れの仕組みの wt5）
     uint g_ptWetnessCount;          // 幾何ごとの濡れの表の行の数（0 なら読まない）
-    uint g_ptPad2;
+    uint g_ptEnvironmentTableIndex; // 環境の累積和（StructuredBuffer<float>。PathTraceEnvironmentTableCS が書く）の SRV の枡の番号（PT4）
+    uint g_ptEnvironmentSampling;   // 光の引き方（PATH_TRACE_ENVIRONMENT_*。PT4）
+    uint g_ptLightAliasOffset;      // 点とスポットの別名の表（16 バイト × 光の数）の、リングの頭からのバイトの位置（PT4）
+    uint g_ptEnvironmentTableEnabled; // 1 なら環境の累積和がある（環境の光が on で、表を作れた。PT4）
+    uint g_ptEmissiveTableIndex;    // 発光の三角形の表（StructuredBuffer<PathTraceEmissiveTriangle>。PathTraceEmissiveTableCS が書く）の SRV の枡の番号（PT5）
+    uint g_ptEmissiveTriangleCount; // 発光の三角形の表の行の数（0 なら発光面は BSDF のレイだけ。PT5）
+    uint g_ptEmissiveBaseOffset;    // 幾何ごとの「表の中の最初の行」の並び（uint × 幾何の数。無い幾何は PATH_TRACE_NO_EMISSIVE_BASE）の、リングの頭からのバイトの位置（PT5）
+    uint g_ptEmissiveBaseCount;     // 同じ並びの数（0 なら読まない。PT5）
+    uint g_ptBandRowStart;          // この Dispatch が描く行の帯の最初の行（画面を行の帯に分けて流す。PT6 の時間の枠）
+    uint g_ptNonFiniteCounterIndex; // 有限でない値の数（RWStructuredBuffer<uint> の 1 個）の UAV の枡の番号（無ければ PATH_TRACE_NO_NON_FINITE_COUNTER。PT6）
+    uint g_ptSampler;               // 乱数の形（PATH_TRACE_SAMPLER_*。PT6 の 6b。問 T35）
+    float g_ptLuminanceClamp;       // 明るさの上限（2 回目以降の 1 回の寄与の輝度。0 なら切る。PT6 の 6c。問 T36・T37）
+    float g_ptRegularization;       // 経路の正則化の強さ（0〜1。0 なら切る。PT6 の 6c。問 T38）
 };
+
+// g_ptNonFiniteCounterIndex の「数える UAV が無い」の値（C++ の kPathTraceNoNonFiniteCounter と同じ。PT6）
+static const uint PATH_TRACE_NO_NON_FINITE_COUNTER = 0xFFFFFFFFu;
 
 // 出す物（C++ の PathTraceOutput と同じ値。計画の問 T10）
 static const uint PATH_TRACE_OUTPUT_IMAGE = 0;         // 絵（経路。直接光と影、照り返し、空と環境の光、発光。PT3）
@@ -51,6 +66,11 @@ static const uint PATH_TRACE_OUTPUT_METALLIC = 5;      // 金属
 static const uint PATH_TRACE_OUTPUT_ROUGHNESS = 6;     // 粗さ
 static const uint PATH_TRACE_OUTPUT_LIGHTING_ONLY_NO_SHADOW = 7; // 光だけ（影なし。基本色 0.5 の灰、発光なし、影のレイなし。PT2）
 
+// 光の引き方（C++ の PathTraceEnvironmentSampling と同じ値。PT4。計画の問 T32。PT5 から発光面にも効く。名前は PT4 のまま）
+static const uint PATH_TRACE_ENVIRONMENT_MIS = 0;             // 次イベント推定と BSDF のレイを 2 乗の重みで混ぜる（既定）
+static const uint PATH_TRACE_ENVIRONMENT_NEXT_EVENT_ONLY = 1; // 次イベント推定だけ
+static const uint PATH_TRACE_ENVIRONMENT_BSDF_ONLY = 2;       // BSDF のレイが外れたときだけ
+
 // 32 ビットの整数を混ぜるハッシュ（PCG の出力の形。画素とサンプルの番号から、毎回同じ乱数を作る）
 uint PathTraceHash(uint value)
 {
@@ -59,9 +79,16 @@ uint PathTraceHash(uint value)
     return (word >> 22u) ^ word;
 }
 
-// 画素とサンプルの番号と次元から、0 以上 1 未満の乱数を作る（上位 24 ビットを使う）
+#include "PathTraceSampler.hlsli"
+
+// 画素とサンプルの番号と次元から、0 以上 1 未満の乱数を作る（上位 24 ビットを使う）。帯の「乱数」（g_ptSampler）で、かき混ぜた Sobol（既定。PT6）か
+// ハッシュ（PT5 までの形）を選ぶ
 float PathTraceRandom(uint2 pixel, uint sampleIndex, uint dimension)
 {
+    if (g_ptSampler == PATH_TRACE_SAMPLER_SOBOL)
+    {
+        return SamplePathTraceSobol(pixel, sampleIndex, dimension);
+    }
     const uint seed = PathTraceHash(pixel.x ^ PathTraceHash(pixel.y ^ PathTraceHash(sampleIndex ^ PathTraceHash(dimension))));
     return float(seed >> 8u) * (1.0f / 16777216.0f);
 }

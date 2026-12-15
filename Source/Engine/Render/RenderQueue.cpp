@@ -4,6 +4,8 @@
 #include <bit>
 #include <cstdint>
 #include <initializer_list>
+#include <utility>
+#include <vector>
 
 #include "Engine/Graphics/Animation/ModelSkeleton.h"
 #include "Engine/Graphics/Material.h"
@@ -45,10 +47,47 @@ namespace Engine {
             return MakeBackToFrontSortKey(item.m_layer, item.m_orderInLayer, item.m_world.TransformPoint(Vector3::Zero()), cameraPosition);
         }
 
+        /// @brief 並べ替えの鍵と、積んだ順の番号の組（要求そのものより小さいので、並べ替えの中ではこれだけを動かす。DOD-2 の ⑭a）。
+        struct SortEntry {
+            std::uint64_t m_key = 0;
+            std::uint32_t m_index = 0;
+        };
+
         /// @brief キーの小さい順に並べる（同じキーは積んだ順のまま）。
+        /// @note  要求（RenderItem は数百バイト）を比べるたびに動かさず、鍵と番号の組を並べてから、要求は輪をたどって 1 回ずつだけ動かす
+        ///        （DOD-2 の ⑭a。並ぶ順は std::stable_sort と同じ）。もう並んでいる列は何も動かさない。
         template <typename Item>
         void SortByKey(std::vector<Item>& items) {
-            std::stable_sort(items.begin(), items.end(), [](const Item& lhs, const Item& rhs) { return lhs.m_sortKey < rhs.m_sortKey; });
+            const auto isLess = [](const Item& lhs, const Item& rhs) { return lhs.m_sortKey < rhs.m_sortKey; };
+            if (std::is_sorted(items.begin(), items.end(), isLess)) {
+                return;
+            }
+            std::vector<SortEntry> order(items.size());
+            for (std::size_t i = 0; i < items.size(); ++i) {
+                order[i] = { items[i].m_sortKey, static_cast<std::uint32_t>(i) };
+            }
+            // 同じ鍵は番号で比べるので、std::sort でも積んだ順のまま並ぶ
+            std::sort(order.begin(), order.end(), [](const SortEntry& lhs, const SortEntry& rhs) {
+                return lhs.m_key != rhs.m_key ? lhs.m_key < rhs.m_key : lhs.m_index < rhs.m_index;
+            });
+            // 位置 i に来る要求は order[i].m_index。輪をたどって動かし、済んだ位置は m_index を自分の位置にして印にする
+            for (std::size_t start = 0; start < order.size(); ++start) {
+                if (order[start].m_index == start) {
+                    continue;
+                }
+                Item held = std::move(items[start]);
+                std::size_t position = start;
+                while (true) {
+                    const std::size_t source = order[position].m_index;
+                    order[position].m_index = static_cast<std::uint32_t>(position);
+                    if (source == start) {
+                        items[position] = std::move(held);
+                        break;
+                    }
+                    items[position] = std::move(items[source]);
+                    position = source;
+                }
+            }
         }
     } // namespace
 
@@ -94,6 +133,17 @@ namespace Engine {
         m_spriteItems.push_back(item);
     }
 
+    void RenderQueue::SubmitWorldText(const WorldTextItem& item, std::span<const WorldTextGlyph> glyphs) {
+        if (glyphs.empty()) {
+            return;
+        }
+        WorldTextItem stored = item;
+        stored.m_firstGlyph = static_cast<std::uint32_t>(m_worldTextGlyphs.size());
+        stored.m_glyphCount = static_cast<std::uint32_t>(glyphs.size());
+        m_worldTextGlyphs.insert(m_worldTextGlyphs.end(), glyphs.begin(), glyphs.end());
+        m_worldTextItems.push_back(stored);
+    }
+
     void RenderQueue::SubmitVegetation(const VegetationItem& item) {
         ENGINE_ASSERT(item.m_material != nullptr && item.m_instances != nullptr && item.m_visibleInstances != nullptr && item.m_drawArguments != nullptr,
             "VegetationItem needs a material and the three GPU buffers.");
@@ -124,7 +174,9 @@ namespace Engine {
         // 画面の 2D の四角は、層 → 層の中の順 → UI の親の数（9e4b。同じ層と順なら親の後に子）で並べる（画面に重ねる物なので、カメラからの距離は使わない）。
         // 同じキーは積んだ順（Scene が描画の Component を登録した順）のまま。親の数が 0 の物（入れ子の無い UI）の順は、前の (層 << 16) | 順 と同じ
         for (SpriteItem& item : m_spriteItems) {
-            item.m_sortKey = (static_cast<std::uint64_t>(item.m_layer) << 24) | (static_cast<std::uint64_t>(item.m_orderInLayer) << 8) | item.m_hierarchyDepth;
+            // 窓の解像度で描く物（L-2b）は、いつも後ろ（上）にまとめる（SpritePass が、固定の出力の間は後ろの続きを窓へ引き伸ばした後に描く）
+            item.m_sortKey = (static_cast<std::uint64_t>(item.m_isDrawnAtWindowResolution ? 1 : 0) << 40) | (static_cast<std::uint64_t>(item.m_layer) << 24) |
+                (static_cast<std::uint64_t>(item.m_orderInLayer) << 8) | item.m_hierarchyDepth;
         }
         SortByKey(m_spriteItems);
     }

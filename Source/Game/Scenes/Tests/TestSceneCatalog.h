@@ -2,6 +2,7 @@
 
 #include <memory>
 #include <span>
+#include <string>
 #include <string_view>
 
 #include "Game/Scenes/Tests/TestSceneId.h"
@@ -15,6 +16,8 @@ struct PhotoKit;
 /// @brief テストの Scene に渡す材料（借用。形の Mesh、シェーダー、字体は、撮影用の Scene の材料 PhotoKit を借りる）。
 struct TestContext {
     const PhotoKit* m_kit = nullptr; ///< 形の Mesh、シェーダー、字体
+    std::string m_variant;           ///< 見せ方の名前（最初の Scene のときだけ。回帰テストの組の variant か、起動の引数 --scene-variant=<名前>。空なら Scene の
+                                     ///< 既定。使わない Scene は読まない。Application::FindSceneVariant）
 };
 
 /// @brief テストの Scene の名前と定義のファイル（Debug のプロジェクトの窓の「場面」の「テスト」に並べ、起動の引数 --scene=<名前> でも引く）。

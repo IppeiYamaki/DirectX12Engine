@@ -130,7 +130,8 @@ namespace Engine {
         // Mesh::Create が主のスレッドで作っていた物（同じ関数を同じ材料で呼ぶので、値は同じ）
         prepared.m_outlineNormals = BuildOutlineNormals(source.m_vertices);
         if (shouldBuildMeshlets) {
-            prepared.m_meshlets = BuildMeshlets(source.m_indices, source.m_subMeshes);
+            // 三角形を塊の順に並べ替える（DOD-2 の ⑨。頂点シェーダーの道も同じ順で描く）
+            prepared.m_meshlets = BuildMeshlets(source.m_vertices, source.m_indices, source.m_subMeshes);
         }
         prepared.m_localBounds = ComputeMeshLocalBounds(source.m_vertices);
         prepared.m_source = std::move(source);

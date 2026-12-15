@@ -45,6 +45,9 @@ namespace Engine {
         /// @brief 今の Scene を下ろして終了する。何度呼んでもよい。
         void Finalize();
 
+        /// @brief 今の Scene を下ろして破棄し、切り替えの予約も捨てる（Game の DLL を差し替える前に、古い Game の物を借りる Scene を下ろす。エンジン化の E4 ②）。
+        void UnloadCurrentScene();
+
         /// @brief Scene の切り替えの予約があれば適用する（フレームの先頭で 1 回呼ぶ。裏読みの持ち手付きの予約は、済むまで切り替えない。8e の ③）。
         /// @note  新しい Scene の OnLoad の直後にフレームの区切りを 1 回入れるので、OnLoad で作ったものは最初のフレームから動いて描かれる。
         void ApplyPendingSceneChange();

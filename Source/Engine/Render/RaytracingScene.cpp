@@ -168,6 +168,7 @@ namespace Engine {
 
         /// @brief 材質の表の番号が無い印（幾何の表の m_pad。Material の無いサブメッシュ。不透明の列で描かないので、パストレースのレイも当たらない）。
         constexpr std::uint32_t kPathTraceNoMaterial = 0xFFFFFFFFu;
+
 #endif
     } // namespace
 
@@ -488,6 +489,9 @@ namespace Engine {
         m_pathTraceMaterialIndices.clear();
         m_pathTraceWetness.assign(isPathTraceRequested ? entryCount : 0, PathTraceWetness{});
         bool hasPathTraceWetness = false;
+        m_pathTraceEmissiveGeometries.clear();
+        m_pathTraceEmissiveBases.assign(isPathTraceRequested ? entryCount : 0, kPathTraceNoEmissiveBase);
+        std::uint32_t emissiveTriangleCount = 0;
         std::uint64_t fingerprint = kPathTraceFingerprintSeed;
 #endif
         for (std::size_t index = 0; index < m_instances.size(); ++index) {
@@ -510,6 +514,29 @@ namespace Engine {
                         hasPathTraceWetness = true;
                     }
                     fingerprint = MixPathTraceFingerprint(fingerprint, &entry, sizeof(entry));
+                    // 発光の幾何の一覧（PT5）。スキンの物は入れない（表は元の Mesh の頂点で作るので、動いた後の形と合わない。BSDF のレイだけで数える。問 C6）。
+                    // 表の上限を超える幾何は入れない（同じく BSDF のレイだけ。Warn を 1 回）
+                    const std::uint32_t triangleCount = subMeshes[subMeshIndex].m_indexCount / 3;
+                    if (material != nullptr && instance.m_skinned == nullptr && triangleCount > 0 && IsPathTraceEmissiveMaterial(m_pathTraceMaterials[entry.m_pad])) {
+                        if (triangleCount <= kPathTraceMaxEmissiveTriangles - emissiveTriangleCount) {
+                            PathTraceEmissiveGeometry emissive;
+                            emissive.m_entryIndex = entryBase + static_cast<std::uint32_t>(geometry);
+                            emissive.m_triangleCount = triangleCount;
+                            emissive.m_firstTriangle = emissiveTriangleCount;
+                            emissive.m_materialIndex = entry.m_pad;
+                            float transform[3][4];
+                            WriteInstanceTransform(instance.m_world, transform);
+                            std::memcpy(emissive.m_objectToWorld.data(), transform, sizeof(transform));
+                            m_pathTraceEmissiveGeometries.push_back(emissive);
+                            m_pathTraceEmissiveBases[emissive.m_entryIndex] = emissiveTriangleCount;
+                            emissiveTriangleCount += triangleCount;
+                        }
+                        else if (!m_hasWarnedEmissiveOverflow) {
+                            m_hasWarnedEmissiveOverflow = true;
+                            ENGINE_LOG_WARN(std::format("The path tracing emissive triangle table is full ({} triangles); the rest of the emissive geometries are only counted "
+                                                        "when a bounce ray hits them.", kPathTraceMaxEmissiveTriangles));
+                        }
+                    }
                 }
 #endif
                 isOpaque = isOpaque && entry.m_mode == RaytracingGeometryMode::Opaque;
@@ -552,6 +579,23 @@ namespace Engine {
                         tables.m_wetnessTableOffset = m_device->GetUploadRingByteOffset(wetness->m_gpu);
                         tables.m_wetnessCount = static_cast<std::uint32_t>(m_pathTraceWetness.size());
                         fingerprint = MixPathTraceFingerprint(fingerprint, m_pathTraceWetness.data(), wetnessBytes);
+                    }
+                }
+                // 発光の幾何の一覧と、幾何ごとの表の中の最初の行（光る物があるフレームだけ書く。取れなければ発光面は BSDF のレイだけで数える。PT5）。
+                // 一覧は幾何の表と材質の表とインスタンスの行列から決まるので、指紋はそのまま
+                if (!m_pathTraceEmissiveGeometries.empty()) {
+                    const std::uint64_t geometryBytes = m_pathTraceEmissiveGeometries.size() * sizeof(PathTraceEmissiveGeometry);
+                    const std::uint64_t baseBytes = m_pathTraceEmissiveBases.size() * sizeof(std::uint32_t);
+                    const std::optional<UploadAllocation> geometries = ring.TryAllocate(geometryBytes);
+                    const std::optional<UploadAllocation> bases = geometries ? ring.TryAllocate(baseBytes) : std::nullopt;
+                    if (bases) {
+                        std::memcpy(geometries->m_cpu, m_pathTraceEmissiveGeometries.data(), geometryBytes);
+                        std::memcpy(bases->m_cpu, m_pathTraceEmissiveBases.data(), baseBytes);
+                        tables.m_emissiveGeometryOffset = m_device->GetUploadRingByteOffset(geometries->m_gpu);
+                        tables.m_emissiveGeometryCount = static_cast<std::uint32_t>(m_pathTraceEmissiveGeometries.size());
+                        tables.m_emissiveTriangleCount = emissiveTriangleCount;
+                        tables.m_emissiveBaseOffset = m_device->GetUploadRingByteOffset(bases->m_gpu);
+                        tables.m_emissiveBaseCount = static_cast<std::uint32_t>(m_pathTraceEmissiveBases.size());
                     }
                 }
                 tables.m_fingerprint = fingerprint;

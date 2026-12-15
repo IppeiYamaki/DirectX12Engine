@@ -23,6 +23,9 @@ namespace Engine {
         Foreground = 200,
     };
 
+    /// @brief RenderItem::m_previousMotionSlot の「前の動き無し」（DOD-2 の ⑭b）。
+    inline constexpr std::uint32_t kNoPreviousMotionSlot = 0xFFFFFFFFu;
+
     /// @brief 1 つの描画の要求。1 フレームだけ生きる値型。
     /// @note  ポインタの先（Mesh と Material）は、積んだ Component が shared_ptr で持っている前提（借用）。スキンの行と頂点モーフの差分も
     ///        借用（MeshRenderer は、同じ GameObject の Animator が持つものを貸す）。
@@ -78,6 +81,10 @@ namespace Engine {
         /// このフレームの物の表（ObjectData）の番号（RenderSystem::Draw が並べ替えの後に RenderQueue::AssignObjectIndices で置き、描く部品が b1 に置く。
         /// 列の中の位置ではなく要求が持つので、Debug の編集用の視点が透明の列を並べ直しても、同じ表を読める。DOD-1 の ③）
         std::uint32_t m_objectIndex = 0;
+        /// 前のフレームの動き（前の world と前のスキンの行。モーションベクトル。TAA の t1・t2-5）の、RenderQueue の前の動きの列の番号
+        /// （RenderQueue::AddPreviousMotion が返す。kNoPreviousMotionSlot は無し。無い要求は、前も m_world と m_skinRows として、カメラの動きだけの速度にする）。
+        /// 要求そのものに持たせず列に分けるのは、要求を小さくして集めと並べ替えを軽くするため（DOD-2 の ⑭b）。読むのは MotionVectorPass と RenderSystem だけ
+        std::uint32_t m_previousMotionSlot = kNoPreviousMotionSlot;
         /// 描く物の変わらない鍵（GameObjectHandle::ToRenderKey。MeshRenderer::Submit が入れる。0 は鍵なし）。遮蔽のカリング（DOD-2 の ⑧'）が、サブメッシュの番号と
         /// 合わせて、視点ごとの「前のフレームに見えた」の履歴を引く。鍵なしの要求は遮蔽で試さず、いつも描く
         std::uint64_t m_occlusionKey = 0;

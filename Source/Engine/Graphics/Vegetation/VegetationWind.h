@@ -32,7 +32,7 @@ namespace Engine {
     /// @param isTree         木の型（風の重みの流れを持つ形）か
     [[nodiscard]] float ComputeVegetationWindMargin(float boundingRadius, float strength, float bend, bool isTree);
 
-    /// @brief 流れるノイズの絵を作る（kVegetationWindNoiseSize の 2 乗の RGBA8。R は 2 つの細かさを重ねた値のノイズ（0〜255）、ほかは 0 と 255）。
+    /// @brief 流れるノイズの絵を作る（kVegetationWindNoiseSize の 2 乗の RGBA8。R は 2 つの細かさを重ねた値のノイズ（0〜255）、G は R と別の seed の同じ形のノイズ（木の枝の横の揺れが読む）、B は 0、A は 255）。
     ///        格子の値は自作の乱数で、左右と上下がつながる（端の格子は向かいの端と同じ値）。同じ seed なら同じ物。
     [[nodiscard]] std::vector<std::uint8_t> BuildVegetationWindNoise(std::uint32_t seed);
 } // namespace Engine

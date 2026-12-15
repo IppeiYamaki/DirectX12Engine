@@ -8,6 +8,7 @@
 #include <span>
 #include <vector>
 
+#include "Engine/Render/AntiAliasingMode.h"
 #include "Engine/Render/AutoExposure.h"
 #include "Engine/Render/MaterialDebugView.h"
 #include "Engine/Render/RenderQueue.h"
@@ -22,6 +23,8 @@
 #endif
 
 namespace Engine {
+    class MeshletCullDebug;
+
     /// @brief ポストエフェクトの設定（カメラごと。CameraComponent が RenderView に入れる）。場面は、効果と MSAA の有無によらず、いつも場面の的（16 ビットの浮動小数）に描き
     ///        （SceneTargetPass。9e1。的を作れないときだけ出力へ直に描く）、合成で「場面 + ブルーム → 露出 → 出口の曲線 → 彩度 → 粒 → ガンマ → ディザ」の順に
     ///        掛けて出力へ出す（FXAA が on なら、合成は 8 ビットの中間の的へ出し、FXAA が縁を和らげて出力へ出す。MSAA が 2 以上なら、合成の前に解決する。9aa）。
@@ -43,6 +46,10 @@ namespace Engine {
         float m_outputGamma = 1.0f;                                    ///< 合成の出口のガンマ（1 で変えない。1 / ガンマ 乗して、1 より大きいと明るくなる）
         bool m_isDitherEnabled = false;                                ///< ディザ（8 ビットに丸める前に、画素の位置で決まる ±1 段の揺らぎを足して、縞を消す）
         bool m_isFxaaEnabled = false;                                  ///< FXAA（合成の後に、輝度の差で縁を見つけて、縁のぎざぎざを和らげる）
+        AntiAliasingMode m_antiAliasingMode = AntiAliasingMode::Msaa;  ///< 縁の取り方（MSAA / TAA / なし。SceneTargetPass が場面の的のサンプルの数を、TaaPass が TAA を掛けるかを決める。TAA の t2）
+        float m_taaHistoryWeight = kDefaultTaaHistoryWeight;           ///< TAA の履歴の重み（kMinTaaHistoryWeight〜kMaxTaaHistoryWeight。縁の取り方が Taa のときだけ読む）
+        std::uint32_t m_taaJitterLength = kDefaultTaaJitterLength;     ///< TAA のジッターの並びの長さ（8 か 16。縁の取り方が Taa のときだけ読む）
+        std::uint32_t m_taaRenderScalePercent = kDefaultTaaRenderScalePercent; ///< TAA の描く解像度（kTaaRenderScalePercents のどれか。縁の取り方が Taa のときだけ読む。TAA の t3）
         bool m_isAmbientOcclusionEnabled = false;                      ///< 遮蔽（AO。DXR の専用のパイプラインで、場面の的の深度から画素ごとに短い光線を飛ばし、物の接する所と隅を暗くする。
                                                                        ///< AmbientOcclusionPass。7c-2。対応していない GPU では、RenderSystem::Draw が Warn を 1 回出して、このフレームの欄を off にする）
         float m_ambientOcclusionRadius = 1.0f;                         ///< AO の光線の長さ（m。これより近い物だけが遮る）
@@ -109,6 +116,8 @@ namespace Engine {
         Vector3 m_position;
         std::array<float, 4> m_clearColor = { 0.1f, 0.1f, 0.15f, 1.0f };
         PostEffectSettings m_postEffects; ///< カメラの無い場面は全部 off
+        std::uint32_t m_fixedOutputWidth = 0;  ///< 固定の出力の幅（CameraComponent の欄。0 なら off。メインの視点だけ効く。Game02 の D-017。RenderSystem の「固定の出力」）
+        std::uint32_t m_fixedOutputHeight = 0; ///< 固定の出力の高さ（同じ）
         SkySettings m_sky;                ///< カメラの無い場面と、SkyComponent の無いカメラは off
         bool m_hasCamera = false;         ///< カメラで作ったか（Scene::CollectRender が立てる。カメラの無い場面と最初のフレームは false。CameraComponent::BuildView が返す値は false のまま）
         /// 材質の値を色で見る表示（Debug の編集用の視点だけが読む。Scene の窓の「表示」の一覧。メインの視点は RenderSystem::SetMaterialDebugView の値を使い、ここは読まない）
@@ -142,6 +151,8 @@ namespace Engine {
         /// 影（LightComponent の影の設定。ライトの無い場面は影を落とさない）
         bool m_shouldCastShadows = false;
         float m_shadowDistance = 20.0f;                                 ///< カメラからこの深さまで影を付ける（m）
+        /// レイの影のフレームで、草木の影（影の絵）を付ける深さ（m。0 なら m_shadowDistance と同じ。それより遠い値は m_shadowDistance で切る。影の絵のフレームでは使わない。T1）
+        float m_vegetationShadowDistance = 0.0f;
         float m_shadowStrength = 1.0f;                                  ///< 0〜1。影の所の光を 1 − 強さ まで下げる
         std::uint32_t m_shadowCascadeCount = 4;                         ///< 段の数（1〜kMaxShadowCascades）
         float m_shadowDepthBias = 1.0f;                                 ///< 比べる深度のずらし（テクセルの大きさを単位にする）
@@ -186,7 +197,12 @@ namespace Engine {
     struct RenderViewFrame {
         RenderViewId m_id = RenderViewId::Main;  ///< 視点の番号
         const RenderView* m_view = nullptr;      ///< この視点の描画のパラメーター（借用。Draw の間だけ有効。RenderSystem::Draw が必ず入れる）
-        ShadowCascades m_shadowCascades;         ///< この視点の影の段（RenderSystem::Draw が、光とこの視点から作る。m_count が 0 なら影なし）
+        /// この視点の影の段（RenderSystem::Draw が、光とこの視点から作る。m_count が 0 なら影なし）。レイの影のフレームでは、草木の影の絵の段
+        /// （m_isVegetationShadowMapActive が true の時だけ ShadowPass が描く。草木の影の距離で作る。T1 の形 M）
+        ShadowCascades m_shadowCascades;
+        float m_rayTracedShadowDistance = 0.0f;    ///< レイの影のフレームの、影線を飛ばす深さ（光の影の距離をカメラの遠い面で切った値。FrameCB の g_shadowDistance。T1）
+        /// レイの影のフレームで、影を落とす草木だけを影の絵に描き、レイの影に重ねるか（RenderSystem::Draw が決める。影の描き手のどれかに描く物があり、ShadowPass がある時。T1 の形 M）
+        bool m_isVegetationShadowMapActive = false;
         bool m_isAmbientOcclusionActive = false; ///< この視点に遮蔽（AO）を描くか（RenderSystem::Draw が決め、場面の TLAS を作れなければ下ろす。true なら AmbientOcclusionPass が描く。7c-2）
         MaterialDebugView m_materialDebugView = MaterialDebugView::None; ///< この視点の、材質の値を色で見る表示（RenderSystem::Draw が決める。FrameCB の g_materialDebugView）
         bool m_isPathTraced = false;             ///< この視点をパストレースで描くか（Debug の「表示」の描き方。RenderSystem::SetPathTracedView の視点だけ true。Release はいつも false。PT0）
@@ -200,6 +216,10 @@ namespace Engine {
         PunctualShadows m_punctualShadows; ///< この視点の、点光源とスポットの影の枠（RenderSystem::Draw が、光とこの視点から配る。m_count が 0 なら無い。9e5b）
         /// 点の光の影の枠ごとの、枠の視錐台（近い面は見ない）に入る物の印（形は m_visibleObjects と同じ。PunctualShadowPass が見る。空なら全部描く。9e5b）
         std::array<std::span<const std::uint8_t>, PunctualShadows::kMaxCount> m_punctualShadowCasterObjects;
+#if ENGINE_DEBUG_TOOLS
+        /// メッシュシェーダーの道の塊の数え札と止めた視点（借用。RenderSystem がメインの視点だけに置く。描く側が MeshletCullDebug::Scope で使う。DOD-2 の ⑫b）
+        MeshletCullDebug* m_meshletCullDebug = nullptr;
+#endif
     };
 
     /// @brief 霧の箱 1 つ（Scene::CollectRender が、動いている FogVolumeComponent から作る。天気の見た目の w3）。
@@ -289,6 +309,7 @@ namespace Engine {
         float m_rainIntensity = 0.0f;                     ///< 雨の強さ（0〜1）
         float m_snowIntensity = 0.0f;                     ///< 雪の強さ（0〜1）
         Vector3 m_wind = { 0.0f, 0.0f, 0.0f };            ///< 風（xz の向き × 強さ。m/秒）
+        bool m_isDeterministicOrder = false;              ///< GPU の粒の枠を決まった順に使うか（WeatherSystem::SetDeterministicGpuParticles。GpuParticlePass が読む）
         std::vector<WeatherParticleArea> m_areas;         ///< 降る場所（その降り物の場所が無ければ、どこにでも降る。Scene は clear してから詰める）
         std::vector<FireEmberSource> m_emberSources;      ///< 火の粉の出どころ（燃える火の光。w5。Scene は clear してから詰める）
         std::vector<WaterSpraySourceData> m_spraySources; ///< 水しぶきの出どころ（R の水しぶき。Scene は clear してから詰める）
@@ -315,7 +336,7 @@ namespace Engine {
         LightningBoltData m_lightning;
         FogSettings m_fog;                      ///< 霧（高さの霧と霧の箱。既定は無し。Scene は霧の箱の列を clear してから詰める。天気の見た目の w3）
         bool m_isRayTracedShadowActive = false; ///< このフレームの影をレイで付けるか（RenderSystem::Draw が頭で決める。Scene は埋めない。光と GPU で決まり、視点に依らない。
-                                                ///< true なら ShadowPass は描かない。7c）
+                                                ///< true なら ShadowPass は物の要求を描かない（草木の影の絵を重ねる視点だけ、草木を描く。7c・T1）
 #if ENGINE_DEBUG_TOOLS
         /// 編集用の視点（Debug の Scene の窓。8c-2）。入っているフレームだけ、RenderSystem::Draw が、メインの視点と同じ要求と光を、この視点で編集用の的
         /// （RenderSystem::ResizeEditorOutput）にもう一度描く。Scene は埋めない（Application が毎フレーム、Scene の窓が絵を出したフレームは入れ、出さなかったフレームは空にする）
@@ -325,6 +346,8 @@ namespace Engine {
         bool m_isMainViewHidden = false;
         /// メインの視点にデバッグの線を描かないか（Debug の Game の窓の上の帯の「デバッグの線」を外したとき。編集用の視点には描く。8c-2）
         bool m_isMainViewDebugLinesHidden = false;
+        /// LOD の段を選ぶ視点を止めるか（Debug のプロファイラーの窓の「LOD の視点を止める」。Application が CollectRender の前に入れ、Scene が前の視点を使い続ける。DOD-2 の ⑫b）
+        bool m_isLodViewFrozen = false;
         /// 編集用の視点にデバッグの線を描かないか（Debug の Scene の窓の下の帯の「デバッグの線」を外したとき。メインの視点には描く。8c-2c）
         bool m_isEditorViewDebugLinesHidden = false;
         /// 編集用の視点にだけ描く線（Debug の Scene の窓の格子。8c-2c）。EditorLinePass が、場面の的に深度を見て描く（手前の不透明の物に隠れ、ポストエフェクトも掛かる。透明の物と粒には隠れない）。

@@ -85,6 +85,12 @@ namespace Engine {
         [[nodiscard]] std::uint16_t GetOrderInLayer() const { return m_orderInLayer; }
 
         /// @brief グループの透明度（有限で 0〜1。既定 1）。自分と子孫（UI の入れ子の子）の色の A に掛ける（パネルを薄くして消す演出を、子を 1 つずつ触らずに作る。9e4b）。
+        /// @brief 窓の解像度で描くか（既定 false。L-2b。Game02 の D-017）。固定の出力の間、自分と UI の子孫を固定の出力に描かず、窓へ引き伸ばした後に、
+        ///        窓の中の絵の矩形へ同じ置き方で描く（字の縁がなめらかになる。置き方とマウスの当たりは出力の座標のまま）。固定の出力が off なら効かない。
+        ///        印の付いた物は、印の無い物（場面と HUD）の上に出て、層と層の中の順は印の付いた物どうしの中で効く。
+        void SetDrawnAtWindowResolution(bool isDrawn) { m_isDrawnAtWindowResolution = isDrawn; }
+        [[nodiscard]] bool IsDrawnAtWindowResolution() const { return m_isDrawnAtWindowResolution; }
+
         void SetGroupAlpha(float alpha);
         [[nodiscard]] float GetGroupAlpha() const { return m_groupAlpha; }
 
@@ -128,6 +134,7 @@ namespace Engine {
         RenderLayer m_layer = RenderLayer::Default;
         std::uint16_t m_orderInLayer = 0;
         float m_groupAlpha = 1.0f; ///< 自分と子孫の色の A に掛ける（9e4b）
+        bool m_isDrawnAtWindowResolution = false; ///< 自分と子孫を窓の解像度で描くか（L-2b）
         UiNineSlice m_nineSlice;   ///< 9 スライスの枠（9e4b。既定は幅 0 で、ふつうの四角）
     };
 } // namespace Engine

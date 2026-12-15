@@ -10,6 +10,8 @@
 #include "Engine/Render/GpuParticlePass.h"
 #include "Engine/Render/HiZPass.h"
 #include "Engine/Render/LightningPass.h"
+#include "Engine/Render/MotionVectorPass.h"
+#include "Engine/Render/TaaPass.h"
 #include "Engine/Render/OpaqueLatePass.h"
 #include "Engine/Render/OpaquePass.h"
 #include "Engine/Render/OutlinePass.h"
@@ -26,6 +28,7 @@
 #include "Engine/Render/WaterfallParticlePass.h"
 #include "Engine/Render/WeatherParticlePass.h"
 #include "Engine/Render/WetnessFlowPass.h"
+#include "Engine/Render/WorldTextPass.h"
 #if ENGINE_DEBUG_TOOLS
 #include "Engine/DebugTools/ImGuiPass.h"
 #include "Engine/Render/DebugLinePass.h"
@@ -67,6 +70,8 @@ namespace Engine {
         // 深度の山は不透明の物の後・草木の前（草木のカリングと遮蔽のカリングの 2 段目が、同じフレームの山で隠れた物を外す。DOD-2 の ⑦ と ⑧'）
         auto hiZPass = std::make_unique<HiZPass>(sceneTarget, &occlusion);
         const HiZPass& hiZ = *hiZPass;
+        // MS の道の遮蔽の 1 段目は、前のフレームの山を引く（DOD-2 の ⑪）
+        occlusion.SetHiZPass(&hiZ);
         if (!renderSystem.AddPass(std::move(hiZPass))) {
             return false;
         }
@@ -74,7 +79,16 @@ namespace Engine {
         if (!renderSystem.AddPass(std::make_unique<OpaqueLatePass>(occlusion, hiZ))) {
             return false;
         }
-        if (!renderSystem.AddPass(std::make_unique<VegetationPass>(&hiZ))) {
+        auto vegetationPass = std::make_unique<VegetationPass>(&hiZ);
+        VegetationPass& vegetation = *vegetationPass;
+        if (!renderSystem.AddPass(std::move(vegetationPass))) {
+            return false;
+        }
+        // モーションベクトル（TAA の t1）: 不透明の物と草木の後・空の前（場面の深度を読み、速度の的に描いて、場面の的に戻す）。速度の的が要るフレームだけ描く。
+        // 風で揺れる草木の速度は、草木のパスのカリングの結果で描く（TAA の t2-6）
+        auto motionVectorPass = std::make_unique<MotionVectorPass>(sceneTarget, &vegetation);
+        MotionVectorPass& motionVectors = *motionVectorPass;
+        if (!renderSystem.AddPass(std::move(motionVectorPass))) {
             return false;
         }
         if (!renderSystem.AddPass(std::make_unique<SkyPass>())) {
@@ -118,6 +132,10 @@ namespace Engine {
         if (!renderSystem.AddPass(std::make_unique<LightningPass>())) {
             return false;
         }
+        // TAA（t2）: 場面の物を全部描いた後・Scene の窓の線とポストエフェクトの前（AO・透明・粒・火も履歴に入れる。問 Q3 A）。縁の取り方が Taa の視点だけ描く
+        if (!renderSystem.AddPass(std::make_unique<TaaPass>(sceneTarget, motionVectors))) {
+            return false;
+        }
 #if ENGINE_DEBUG_TOOLS
         if (!renderSystem.AddPass(std::make_unique<EditorLinePass>())) {
             return false;
@@ -129,6 +147,10 @@ namespace Engine {
         }
 #endif
         if (!renderSystem.AddPass(std::make_unique<PostEffectPass>(sceneTarget))) {
+            return false;
+        }
+        // 3D 空間の字は、ポストエフェクトの後・画面の 2D の前（光らず、出口の色も掛からない。場面の深度はシェーダーで比べる。WorldText）
+        if (!renderSystem.AddPass(std::make_unique<WorldTextPass>(sceneTarget))) {
             return false;
         }
         if (!renderSystem.AddPass(std::make_unique<SpritePass>())) {

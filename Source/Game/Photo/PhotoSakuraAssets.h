@@ -26,19 +26,22 @@ struct PhotoSakuraTerrain {
     Engine::Vector3 m_origin; ///< GameObject を置く位置（地形の真ん中がワールドの原点に来るようにずらす）
 };
 
+/// @brief 草木の 1 つの型の、変種ごとの LOD の Mesh（段 0 から。草木の LOD の段の最大 kVegetationMaxLodCount と同じ 4 段）。
+using PhotoSakuraLodMeshes = std::array<std::shared_ptr<Engine::Mesh>, 4>;
+
 /// @brief 草木の 1 つの型の材料（変種ごとの LOD の Mesh と、置き場所。置き場所は、その型を置く地形のローカル）。
 struct PhotoSakuraPlantType {
-    std::vector<std::array<std::shared_ptr<Engine::Mesh>, 3>> m_variants; ///< 変種ごとの LOD 0〜2 の Mesh（m_lodCount より後ろは nullptr）
-    std::uint32_t m_lodCount = 1;                                         ///< LOD の段の数（1〜3）
-    std::vector<Engine::VegetationInstance> m_instances;                  ///< 置き場所
+    std::vector<PhotoSakuraLodMeshes> m_variants;        ///< 変種ごとの LOD 0〜3 の Mesh（m_lodCount より後ろは nullptr）
+    std::uint32_t m_lodCount = 1;                        ///< LOD の段の数（1〜4）
+    std::vector<Engine::VegetationInstance> m_instances; ///< 置き場所
 };
 
-/// @brief 撮影用の Scene「桜とたき火」（DemoSakuraScene）の材料（GraphicsDevice が要る物。Debug だけ、その Scene を初めて開いたときに 1 回作り、PhotoKit の関数が持つ）。
+/// @brief 撮影用の Scene「桜とたき火」（DemoSakuraScene）の材料（GraphicsDevice が要る物。どの構成でも、その Scene を初めて開いたときに 1 回作り、PhotoKit の関数が持つ）。
 /// @note  地形は 2 枚。近くの地形は 160 m 四方を 0.5 m の枡で（真ん中は平らで細かい起伏、半径およそ 6 m の土、桜の根元のまわりに花びらの層、周りは草）、
 ///        遠くの地形は 1536 m 四方を 4 m の枡で（ふもとの丘と、380〜720 m 先の山並み。斜面は森）。遠くの地形は、近くの地形の範囲では 0.8 m 下げて隠す。
 ///        桜はレーン N の手続き生成の木（コナラの型から、低く太い幹、横へ張る枝、丸く広い冠、葉の代わりに密な花の板）を、樹皮と花の板の 2 つのサブメッシュの
 ///        Mesh にする。草は背の高い草と低い草の 2 つの型（どちらも LOD 2 段）、石は崩した球の 4 変種、積もった花びらは平たい板、森の木はコナラとスギの
-///        型から LOD 3 段で、樹皮と葉を別の型にする（草木の 1 つの型の材質は 1 つなので）。
+///        型から LOD 4 段で（4 段目は、細い枝を刈り、葉の塊を大きくしたいちばん遠い形）、樹皮と葉を別の型にする（草木の 1 つの型の材質は 1 つなので）。
 struct PhotoSakuraAssets {
     PhotoSakuraTerrain m_nearTerrain;
     PhotoSakuraTerrain m_farTerrain;

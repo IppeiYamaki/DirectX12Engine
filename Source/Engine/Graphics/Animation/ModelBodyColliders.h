@@ -85,12 +85,14 @@ namespace Engine {
     /// @param skinWeights 頂点ごとのスキンの重み（vertices と同じ数）
     /// @return 作った表。人型の胴（spine・chest・upperChest）か腕の骨が無い、頂点が足りない、数が合わないときは nullptr（Warn は出さない）
     /// @note  頂点は、4 本の重みのうちいちばん大きい骨（主な骨）で分ける。骨ごとに、自分か祖先のいちばん近い人型の骨（持ち主）を決める。
-    ///        - 胴: 持ち主が spine・chest・upperChest で、主な骨がその人型の骨そのものの頂点を、spine の高さから上腕の付け根の高さまで 5 cm ずつ
-    ///          輪切りにし、輪ごとに左右の幅と前後の奥行きを 2〜98 % の値で測って、横向きのカプセルにする（輪の中心の高さに近い胴の骨に付ける）
+    ///        - 胴: 持ち主が spine・chest・upperChest で、主な骨がその人型の骨そのものの頂点を、spine の高さから脇の下（上腕の付け根の高さ
+    ///          − 上腕の太さ。両腕の平均）まで 5 cm ずつ輪切りにし、輪ごとに左右の幅と前後の奥行きを 2〜98 % の値で測って、横向きのカプセルにする
+    ///          （輪の中心の高さに近い胴の骨に付ける）。左右の幅は、輪の中心からいちばん近い肩の関節までに抑え、上の端が脇の下を越える輪は作らない
     ///        - 出っ張り: 持ち主が chest か upperChest で、主な骨が人型でない骨（VRoid の胸の骨など）の頂点を、持ち主のすぐ下の根の骨ごとに 1 つの球に
     ///          する（中心は平均、半径は中心からの距離の 90 % の値）。胴の輪切りには入れない
-    ///        - 腕: 持ち主が上腕・前腕の頂点と、手と指の頂点から、骨の線分からの距離の 90 % の値を半径にする。手の先は、前腕から手への向きに、
-    ///          手と指の頂点の 90 % の値の長さだけ伸ばした点
+    ///        - 腕: 持ち主が上腕・前腕の頂点から、骨の線分からの距離の中ほど（50 % の値）を半径にする（上腕は、線分の始めから
+    ///          ModelBodyArm::kUpperArmRootTrimRatio までの肩の頂点を数えない）。手の先は、前腕から手への向きに、手と指の頂点の 90 % の値の
+    ///          長さだけ伸ばした点（手と指の頂点が足りなければ 8 cm）で、手の線分の太さも、手と指の頂点の中ほど（足りなければ前腕の太さ）
     [[nodiscard]] std::shared_ptr<const ModelBodyColliders> BuildModelBodyColliders(
         const ModelSkeleton& skeleton, std::span<const VertexPositionNormalTexture> vertices, std::span<const VertexSkinWeights> skinWeights
     );

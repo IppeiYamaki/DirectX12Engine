@@ -3,7 +3,9 @@
 // 決まり（C++ の Render/OcclusionCulling.h の頭と同じ。CPU の写しは DecideOcclusionPhase1 と DecideOcclusionPhase2）:
 // 1 段目（g_occPhase 0）: 履歴が使えない（g_occIsHistoryValid が 0）か、新しい鍵の候補か、前のフレームに見えた候補を描く。
 // 2 段目（g_occPhase 1）: 同じフレームの深度の山で試し、見えた印を履歴に書く。見えて、1 段目で描かなかった候補を描く。山の無い視点は、全部見えた扱い。
-// 命令は組ごとの区画に、群の中で数えて詰める（順はスレッドの並びで変わるが、不透明の物は深度で決まるので、絵は順に依らない）。
+// 命令は組ごとの区画に詰める。組の物の番号は続いている（C++ の TryAddRun が確かめる）ので、続けて描く物を 1 つの命令（instanceCount = 続く数、
+// 物の番号 = 続きの頭）にまとめる（DOD-2 の ⑬b。全部見える組は 1 つの命令で、遮蔽の無いときのインスタンスの描画と同じ数になる）。
+// 64 個ずつの塊で、描く印を群の共有の 2 語に集め、スレッド 0 が並びの順に続きを数えて書く（塊をまたぐ続きもつなぐ）。
 #include "ComputeCommon.hlsli"
 #include "HiZ.hlsli"
 
@@ -42,8 +44,17 @@ cbuffer OcclusionCullBuffer : register(ENGINE_COMPUTE_CONSTANTS_REGISTER)
     uint g_occHiZMipCount;      // 山の段の数（0 なら山で試さない）
 };
 
-groupshared uint s_commandCount;
 groupshared uint s_occludedCount;
+groupshared uint s_drawMask[2]; // 塊の中の描く印（64 ビット）
+
+// 続きを 1 つの命令にして書く（スレッド 0 だけ）
+void WriteRunCommand(ByteAddressBuffer ring, RWByteAddressBuffer commands, uint4 group, uint startIndex, uint runStart, uint runLength, uint commandIndex)
+{
+    const uint objectIndex = ring.Load(g_occCandidateOffset + (group.x + runStart) * OCCLUSION_CANDIDATE_BYTES);
+    const uint commandAddress = (g_occCommandBase + group.z + commandIndex) * OCCLUSION_COMMAND_BYTES;
+    commands.Store3(commandAddress, uint3(objectIndex, group.w, runLength));
+    commands.Store3(commandAddress + 12, uint3(startIndex, 0, 0));
+}
 
 [numthreads(OCCLUSION_CULL_GROUP_SIZE, 1, 1)]
 void main(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex)
@@ -55,10 +66,8 @@ void main(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex)
     }
     if (GroupIndex == 0)
     {
-        s_commandCount = 0;
         s_occludedCount = 0;
     }
-    GroupMemoryBarrierWithGroupSync();
     ByteAddressBuffer ring = ResourceDescriptorHeap[GetComputeIndex(OCCLUSION_SLOT_RING)];
     RWByteAddressBuffer history = ResourceDescriptorHeap[GetComputeIndex(OCCLUSION_SLOT_HISTORY)];
     RWByteAddressBuffer commands = ResourceDescriptorHeap[GetComputeIndex(OCCLUSION_SLOT_COMMANDS)];
@@ -71,59 +80,107 @@ void main(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex)
     hiZ.ScreenSize = float2(g_occHiZScreenWidth, g_occHiZScreenHeight);
     hiZ.NearZ = g_occHiZNearZ;
     hiZ.MipCount = g_occHiZMipCount;
-    for (uint i = GroupIndex; i < group.y; i += OCCLUSION_CULL_GROUP_SIZE)
+    // スレッド 0 だけが使う: 書いた命令の数、描いた物の数、開いている続き（頭と数）
+    uint commandCount = 0;
+    uint drawnCount = 0;
+    uint runStart = 0;
+    uint runLength = 0;
+    for (uint chunk = 0; chunk < group.y; chunk += OCCLUSION_CULL_GROUP_SIZE)
     {
-        const uint candidateAddress = g_occCandidateOffset + (group.x + i) * OCCLUSION_CANDIDATE_BYTES;
-        const uint4 candidate = ring.Load4(candidateAddress); // 物の番号、鍵の枠、印、空き
-        const float4 sphere = asfloat(ring.Load4(candidateAddress + 16));
-        const uint slotAddress = candidate.y * 4;
-        const bool wasVisible = history.Load(slotAddress) != 0;
-        const bool drawnInPhase1 = g_occIsHistoryValid == 0 || (candidate.z & OCCLUSION_FLAG_NEW) != 0 || wasVisible;
-        bool shouldDraw = false;
-        if (g_occPhase == 0)
+        if (GroupIndex < 2)
         {
-            shouldDraw = drawnInPhase1;
+            s_drawMask[GroupIndex] = 0;
         }
-        else
+        GroupMemoryBarrierWithGroupSync();
+        const uint i = chunk + GroupIndex;
+        if (i < group.y)
         {
-            bool isVisible = true;
-            if (g_occHiZMipCount != 0)
+            const uint candidateAddress = g_occCandidateOffset + (group.x + i) * OCCLUSION_CANDIDATE_BYTES;
+            const uint4 candidate = ring.Load4(candidateAddress); // 物の番号、鍵の枠、印、空き
+            const float4 sphere = asfloat(ring.Load4(candidateAddress + 16));
+            const uint slotAddress = candidate.y * 4;
+            const bool wasVisible = history.Load(slotAddress) != 0;
+            const bool drawnInPhase1 = g_occIsHistoryValid == 0 || (candidate.z & OCCLUSION_FLAG_NEW) != 0 || wasVisible;
+            bool shouldDraw = false;
+            if (g_occPhase == 0)
             {
-                Texture2D<float> pyramid = ResourceDescriptorHeap[GetComputeIndex(OCCLUSION_SLOT_HIZ)];
-                isVisible = !IsSphereOccludedByHiZ(hiZ, pyramid, sphere.xyz, sphere.w);
+                shouldDraw = drawnInPhase1;
             }
-            history.Store(slotAddress, isVisible ? 1u : 0u);
-            shouldDraw = isVisible && !drawnInPhase1;
-            if (!isVisible)
+            else
             {
-                InterlockedAdd(s_occludedCount, 1);
+                bool isVisible = true;
+                if (g_occHiZMipCount != 0)
+                {
+                    Texture2D<float> pyramid = ResourceDescriptorHeap[GetComputeIndex(OCCLUSION_SLOT_HIZ)];
+                    isVisible = !IsSphereOccludedByHiZ(hiZ, pyramid, sphere.xyz, sphere.w);
+                }
+                history.Store(slotAddress, isVisible ? 1u : 0u);
+                shouldDraw = isVisible && !drawnInPhase1;
+                if (!isVisible)
+                {
+                    InterlockedAdd(s_occludedCount, 1);
+                }
+            }
+            if (shouldDraw)
+            {
+                InterlockedOr(s_drawMask[GroupIndex / 32], 1u << (GroupIndex % 32));
             }
         }
-        if (shouldDraw)
+        GroupMemoryBarrierWithGroupSync();
+        if (GroupIndex == 0)
         {
-            uint slot;
-            InterlockedAdd(s_commandCount, 1, slot);
-            const uint commandAddress = (g_occCommandBase + group.z + slot) * OCCLUSION_COMMAND_BYTES;
-            commands.Store3(commandAddress, uint3(candidate.x, group.w, 1));
-            commands.Store3(commandAddress + 12, uint3(startIndex, 0, 0));
+            // 並びの順に、続けて描く物を数える（印の立った続きを 32 ビットの語ごとに取り出す）
+            for (uint word = 0; word < 2; ++word)
+            {
+                uint bits = s_drawMask[word];
+                drawnCount += countbits(bits);
+                while (bits != 0)
+                {
+                    const uint first = firstbitlow(bits);
+                    const uint rest = ~(bits >> first); // first からの続きの終わりは、反転の最初の 1
+                    const uint length = min(rest == 0 ? 32 - first : firstbitlow(rest), 32 - first);
+                    const uint position = chunk + word * 32 + first;
+                    if (runLength != 0 && runStart + runLength == position)
+                    {
+                        runLength += length; // 前の続きにつながる（語と塊をまたぐ）
+                    }
+                    else
+                    {
+                        if (runLength != 0)
+                        {
+                            WriteRunCommand(ring, commands, group, startIndex, runStart, runLength, commandCount);
+                            ++commandCount;
+                        }
+                        runStart = position;
+                        runLength = length;
+                    }
+                    const uint taken = length >= 32 ? 0xFFFFFFFFu : (((1u << length) - 1) << first);
+                    bits &= ~taken;
+                }
+            }
         }
+        GroupMemoryBarrierWithGroupSync(); // 次の塊で印を 0 に戻す前に、スレッド 0 が読み終わるのを待つ
     }
-    GroupMemoryBarrierWithGroupSync();
     if (GroupIndex == 0)
     {
+        if (runLength != 0)
+        {
+            WriteRunCommand(ring, commands, group, startIndex, runStart, runLength, commandCount);
+            ++commandCount;
+        }
         RWByteAddressBuffer counts = ResourceDescriptorHeap[GetComputeIndex(OCCLUSION_SLOT_COUNTS)];
-        counts.Store((g_occCountBase + groupIndex) * 4, s_commandCount);
+        counts.Store((g_occCountBase + groupIndex) * 4, commandCount);
         if (g_occCollectStats != 0)
         {
             RWByteAddressBuffer stats = ResourceDescriptorHeap[GetComputeIndex(OCCLUSION_SLOT_STATS)];
             if (g_occPhase == 0)
             {
                 stats.InterlockedAdd(0, group.y);
-                stats.InterlockedAdd(4, s_commandCount);
+                stats.InterlockedAdd(4, drawnCount);
             }
             else
             {
-                stats.InterlockedAdd(8, s_commandCount);
+                stats.InterlockedAdd(8, drawnCount);
                 stats.InterlockedAdd(12, s_occludedCount);
             }
         }

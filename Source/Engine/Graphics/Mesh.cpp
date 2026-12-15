@@ -4,8 +4,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <format>
+#include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include <d3d12.h>
 
@@ -173,7 +175,7 @@ namespace Engine {
             ENGINE_LOG_ERROR(std::format("failed: prepared mesh data is not valid ({}). Make it with TryPrepareMeshData.", error));
             return false;
         }
-        // メッシュレットは、メッシュシェーダーのある GPU でだけ使う（頼んだときに作っていなければ、CreateBuffers がここで作る）
+        // メッシュレットは、メッシュシェーダーのある GPU でだけ使う（頼んだときに作っていなければ、CreateBuffers が作り、インデックスを塊の順に並べ替える）
         MeshletData* const meshlets = device.IsMeshShaderSupported() && data.m_meshlets.has_value() ? &*data.m_meshlets : nullptr;
         if (!CreateBuffers(device, source.m_vertices, source.m_indices, source.m_subMeshes, source.m_outlineScales, source.m_skinWeights, data.m_outlineNormals, meshlets)) {
             Destroy();
@@ -197,6 +199,16 @@ namespace Engine {
         std::span<const SubMesh> subMeshes, std::span<const float> outlineScales, std::span<const VertexSkinWeights> skinWeights,
         std::span<const VertexOutlineNormal> outlineNormals, MeshletData* meshlets) {
         m_device = &device;
+        // メッシュシェーダーのある GPU で、メッシュレットを作っていなければ、ここで作る。インデックスの三角形を塊の順に並べ替えた写しを、インデックスのバッファにする
+        // （DOD-2 の ⑨。頂点シェーダーの道も同じ順で描くので、2 つの道の絵が同じになる）
+        std::vector<std::uint32_t> reorderedIndices;
+        std::optional<MeshletData> builtMeshlets;
+        if (device.IsMeshShaderSupported() && meshlets == nullptr) {
+            reorderedIndices.assign(indices.begin(), indices.end());
+            builtMeshlets = BuildMeshlets(vertices, reorderedIndices, subMeshes);
+            indices = reorderedIndices;
+            meshlets = &*builtMeshlets;
+        }
         ResourceUploader& uploader = device.GetResourceUploader();
         // 呼ぶ側（AssetManager::LoadModel の UploadBatch）がまとめて Begin / End していれば、それに乗る
         const bool opensHere = !uploader.IsOpen();
@@ -226,8 +238,8 @@ namespace Engine {
             sources.m_skinWeightBuffer = m_skinWeightBuffer.Get();
             sources.m_vertexCount = static_cast<std::uint32_t>(vertices.size());
             auto meshletResources = std::make_unique<MeshletResources>();
-            // 作ってあるメッシュレット（CPU の段の TryPrepareMeshData）があれば使い、無ければここで分ける（BuildMeshlets。同じ材料なら同じ物になる）
-            succeeded = meshlets != nullptr ? meshletResources->Create(device, uploader, sources, std::move(*meshlets)) : meshletResources->Create(device, uploader, sources, indices, subMeshes);
+            // メッシュレットは、CPU の段（TryPrepareMeshData）か、この関数の頭で作ってある（インデックスを並べ替えるので、インデックスのバッファより前に作る）
+            succeeded = meshletResources->Create(device, uploader, sources, std::move(*meshlets));
             if (succeeded && meshletResources->IsCreated()) {
                 m_meshletResources = std::move(meshletResources); // 三角形の無い Mesh では作られない（持たない）
             }

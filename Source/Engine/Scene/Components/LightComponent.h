@@ -103,6 +103,11 @@ namespace Engine {
         void SetShadowDistance(float distance);
         [[nodiscard]] float GetShadowDistance() const { return m_shadowDistance; }
 
+        /// @brief レイの影のフレームで、草木の影（影の絵）を付ける、カメラからの深さ（m。既定 0 = 影の距離と同じ）。0 か、0 より大きい有限の値（ほかはアサートで、値を変えない）。
+        ///        影の距離より遠い値は、影の距離で切る。影の絵のフレーム（ShadowMap か、RayQuery の無い GPU）では使わない（草木も影の距離まで）。T1 の形 M
+        void SetVegetationShadowDistance(float distance);
+        [[nodiscard]] float GetVegetationShadowDistance() const { return m_vegetationShadowDistance; }
+
         /// @brief 影の強さ（0〜1。既定 1。影の所の光を 1 − 強さ まで下げる）。範囲の外と有限でない値はアサートで、値を変えない。
         void SetShadowStrength(float strength);
         [[nodiscard]] float GetShadowStrength() const { return m_shadowStrength; }
@@ -157,6 +162,7 @@ namespace Engine {
         Vector3 m_ambientColor = { 0.2f, 0.2f, 0.25f };
         bool m_isShadowCastingEnabled = true;
         float m_shadowDistance = 20.0f;
+        float m_vegetationShadowDistance = 0.0f;
         float m_shadowStrength = 1.0f;
         std::uint32_t m_shadowCascadeCount = kMaxShadowCascadeCount;
         ShadowTechnique m_shadowTechnique = ShadowTechnique::ShadowMap;

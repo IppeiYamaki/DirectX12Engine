@@ -7,6 +7,7 @@
 // - 火の粉（w5）: 速さの向きに伸ばした細い筋（大きさは粒ごとにばらつき、冷えるにつれて縮む。粒ごとの速さでまたたく。PS が冷えていく色にする）
 // - 滝つぼのしぶき（9e2w の c⑤）: 速さの向きに伸ばした板。遠くでは 1.5 画素より細くならないように太らせ、その分だけ薄くする（NearFade に入れる）
 // - 滝つぼの霧（9e2w の c⑤）: カメラを向く大きな板（命の間に広がる。カメラの近くで薄くする）
+// 水の粒（GpuParticles.hlsli の IsGpuParticleShadowedKind）の平行光源の光には、影の列（GpuParticleShadowCS が粒ごとに書く、光が当たる割合）を掛ける。
 // Common.hlsli は b7 に SkyBuffer を持つので読まず、使う分だけ同じ並びで書く（行列は Common.hlsli と同じ行優先）。
 #pragma pack_matrix(row_major)
 
@@ -33,11 +34,14 @@ cbuffer GpuParticleDrawBuffer : register(b7)
     float g_gpSoftRange;                // 柔らかい縁の幅（m。面からこの距離で濃さ 1）
     uint g_gpSoftInFirstPass;           // 1 なら、柔らかい縁の種類も 1 回目に深度で比べて描く（内蔵の GPU。柔らかい縁を使わない）
     float4x4 g_gpInverseViewProjection; // 深度から位置を戻す、この視点のビュー × 射影の逆
+    uint g_gpShadowIndex;               // 影の列（粒の枠ごとの、平行光源の光が当たる割合。GpuParticleShadowCS が書く）の SRV の枡の番号
+    uint g_gpHasShadow;                 // 1 なら影の列を読む。0 なら影なし（影の計算を流せなかったフレーム）
 };
 
 static const float GPU_PARTICLE_DRIP_RADIUS = 0.0035f;   // 滴の板の半分の幅（m）
 static const float GPU_PARTICLE_DRIP_STRETCH = 0.012f;   // 速さ 1 m/秒あたりに伸ばす長さ（m）
 static const float GPU_PARTICLE_SPLASH_RADIUS = 0.035f;  // しぶきの板の半分の大きさ（m）
+static const float GPU_PARTICLE_MIST_SELF_LIGHT = 0.035f; // 霧と密なしぶきが自分で光る分（光の色に掛ける。昼の光の強さ 0.85 で、前の固定の 0.03 と同じくらい。夜は月の分だけ小さい）
 static const float GPU_PARTICLE_RAIN_RADIUS = 0.006f;    // 雨の筋の半分の幅（m）
 static const float GPU_PARTICLE_RAIN_STRETCH = 0.025f;   // 雨の筋を、速さ 1 m/秒あたりに伸ばす長さ（m）
 static const float GPU_PARTICLE_SNOW_RADIUS = 0.02f;     // 雪の板の半分の大きさ（m）
@@ -89,7 +93,14 @@ VS_OUT main(uint vertexId : SV_VertexID, uint instanceId : SV_InstanceID)
     output.Corner = corner;
     output.Kind = GetGpuParticleKind(second.w);
     output.Seed = frac(instanceId * 0.6180339f);
-    output.Light = g_lightColor.rgb * 0.6f + g_ambientColor.rgb;
+    // 平行光源の光の項に、影の列の値（GpuParticleShadowCS。水の粒だけが 1 未満になる。ほかの種類と空きの枠は 1）を掛ける。影の中では環境光だけになる
+    float lit = 1.0f;
+    if (g_gpHasShadow != 0u)
+    {
+        const ByteAddressBuffer shadows = ResourceDescriptorHeap[g_gpShadowIndex];
+        lit = asfloat(shadows.Load(instanceId * 4u));
+    }
+    output.Light = g_lightColor.rgb * (0.6f * lit) + g_ambientColor.rgb;
     output.NearFade = 1.0f;
     output.WorldPosition = float3(0.0f, 0.0f, 0.0f);
     // 柔らかい縁の種類は 2 回目の描画だけ、それ以外は 1 回目だけで描く（描かない方は、空きの枠と同じく画面の外へ出す）
@@ -107,9 +118,10 @@ VS_OUT main(uint vertexId : SV_VertexID, uint instanceId : SV_InstanceID)
     const float3 toCamera = normalize(g_cameraPosition - center);
     if (output.Kind == GPU_PARTICLE_KIND_WATERFALL_MIST || output.Kind == GPU_PARTICLE_KIND_SPRAY_CLOUD)
     {
-        // 霧と密なしぶきの光: ふつうの照らし（0.5）に、逆光で明るく抜ける前方散乱の上乗せ（位相 × 0.25。上限で 1.5）を足す。環境光と、少し自分で光らせる分
+        // 霧と密なしぶきの光: ふつうの照らし（0.5）に、逆光で明るく抜ける前方散乱の上乗せ（位相 × 0.25。上限で 1.5）を足し、影の列の値を掛ける。
+        // 環境光と、少し自分で光らせる分（光の色に比例。影でも消さない）
         const float cosTheta = dot(-toCamera, -normalize(g_lightDirection));
-        output.Light = g_lightColor.rgb * (0.5f + 0.25f * ComputeMistPhase(cosTheta)) + g_ambientColor.rgb * 0.8f + 0.03f;
+        output.Light = g_lightColor.rgb * ((0.5f + 0.25f * ComputeMistPhase(cosTheta)) * lit + GPU_PARTICLE_MIST_SELF_LIGHT) + g_ambientColor.rgb * 0.8f;
     }
     if (output.Kind == GPU_PARTICLE_KIND_RAIN || output.Kind == GPU_PARTICLE_KIND_SNOW)
     {

@@ -86,6 +86,15 @@ namespace Engine {
         /// @brief 風の強さ（m/秒。既定は 0）。
         [[nodiscard]] float GetWindStrength() const { return m_windStrength; }
 
+        /// @brief GPU の粒（雨・雪・火の粉・水しぶき・滝のしぶきと霧）の枠を、決まった順に使うかを書く（既定は off。回帰の撮影の場面だけ on にする）。
+        ///        on の間は、空きの列を使わず、生む順に枠を輪のように使う（同じ入力なら、何度撮っても粒の重なる順が同じになる）。
+        /// @note  on の副作用: 生きている粒が kGpuParticleCapacity（16,384）個を超えると、古い粒から上書きする（消える前に消える）。濡れの仕組みの滴
+        ///        （WetnessFlowPass）は枠を決められないので生まない。生きている粒の数の読み戻し（GpuParticleHitFeedback::m_liveCount）は当てにならない。
+        ///        on と off を切り替えたフレームに、GPU の粒を全部消す。Scene を下ろすと off に戻る（Scene::Unload）。
+        void SetDeterministicGpuParticles(bool isEnabled) { m_isDeterministicGpuParticles = isEnabled; }
+        /// @brief GPU の粒の枠を決まった順に使うか（既定は false）。
+        [[nodiscard]] bool IsDeterministicGpuParticles() const { return m_isDeterministicGpuParticles; }
+
         /// @brief 降る場所を足す。
         /// @return 外すときの鍵（値が使えないか、kMaxAreas を超えるときは、アサートで止め、0）
         [[nodiscard]] WeatherAreaId AddArea(const WeatherArea& area);
@@ -166,6 +175,7 @@ namespace Engine {
         float m_fogMaxDistance = 1000.0f;            ///< 空の画素に掛ける霧の距離（m）
         Vector3 m_windDirection{ 1.0f, 0.0f, 0.0f }; ///< 風の向き（xz の単位の向き）
         float m_windStrength = 0.0f;                 ///< 風の強さ（m/秒）
+        bool m_isDeterministicGpuParticles = false;  ///< GPU の粒の枠を決まった順に使うか（回帰の撮影用）
         std::vector<AreaEntry> m_areas;              ///< 降る場所（足した順）
         WeatherAreaId m_lastAreaId = 0;              ///< 最後に渡した鍵
         Vector3 m_lightningGround;                   ///< 雷の地面の点

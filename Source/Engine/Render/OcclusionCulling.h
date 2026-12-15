@@ -14,7 +14,9 @@
 
 #include "Engine/Graphics/GpuBuffer.h"
 #include "Engine/Graphics/GpuReadback.h"
+#include "Engine/Render/OcclusionIdleGate.h"
 #include "Engine/Graphics/HiZOcclusion.h"
+#include "Engine/Render/HiZPass.h"
 #include "Engine/Render/OcclusionStats.h"
 #include "Engine/Render/RenderFrame.h"
 #include "Engine/Render/RenderItem.h"
@@ -29,11 +31,16 @@
 // 2. 履歴: 視点ごとに、鍵（とサブメッシュの番号）の枠ごとに「前のフレームに見えた」の印を持つ（P4）。新しい鍵の枠は「見えた」扱い。履歴が使えない
 //    （初め、窓の大きさ・MSAA の数が変わった、カメラが大きく動いた、枠の表を作り直した）視点は、全部「見えた」扱い（消しすぎない）。
 // 3. 1 段目（不透明のパスの中）: 「見えた」の候補を描く。2 段目（深度の山の後の OpaqueLatePass）: 同じフレームの山で全部の候補を試し、見えた印を
-//    履歴に書き、見えて 1 段目で描かなかった候補を描く。山の無い視点は、全部見えた扱い。描く命令は物 1 つに 1 つ（b1 の物の番号を入れる ExecuteIndirect。P3）。
+//    履歴に書き、見えて 1 段目で描かなかった候補を描く。山の無い視点は、全部見えた扱い。描く命令は、組の中で続けて描く物ごとに 1 つ（b1 の続きの頭の物の番号と、instanceCount = 続く数を入れる ExecuteIndirect。P3、DOD-2 の ⑬b。
+//    組の物の番号は続いている事を TryAddRun が確かめる）。
+// 4. MS の道の組（DOD-2 の ⑪）: 描く部品が 1 段目で塊ごとに AS で試し（前のフレームの山。履歴が使えない視点と、前のフレームの山の無い視点は試さず全部描く）、
+//    組を覚える。2 段目で同じ組をもう 1 回起こし、AS が 1 段目の試しをやり直して、前のフレームの山で隠れていた塊だけを今のフレームの山で試して描く。
+//    式は ModelMeshlet.hlsli の TestMeshletOcclusion。履歴のバッファは使わない。
 // 計算シェーダーは EngineAssets/Shaders/OcclusionCullCS.hlsl（決まりを変えたら同じコミットで直す。CPU の写しは DecideOcclusionPhase1 と DecideOcclusionPhase2）。
 namespace Engine {
     class ComputeShader;
     class GraphicsDevice;
+    class HiZPass;
     class PipelineStateCache;
     class RenderSystem;
     class Shader;
@@ -96,6 +103,38 @@ namespace Engine {
         std::uint32_t g_occHiZMipCount = 0;
     };
     static_assert(sizeof(OcclusionCullCB) == 128, "OcclusionCullCB must match OcclusionCullBuffer in OcclusionCullCS.hlsl.");
+
+    /// @brief 山の試しの値（GPU の並び。HiZ.hlsli の HiZTestParams。リングに書いて、MS の道の AS が読む。DOD-2 の ⑪）。
+    struct HiZTestParamsGpu final {
+        Matrix m_view;
+        std::array<float, 4> m_projection{}; ///< 射影の (0,0)、(1,1)、(2,2)、(3,2)
+        float m_screenWidth = 0.0f;
+        float m_screenHeight = 0.0f;
+        float m_nearZ = 0.0f;
+        std::uint32_t m_mipCount = 0; ///< 0 なら試さない
+    };
+    static_assert(sizeof(HiZTestParamsGpu) == 96, "HiZTestParamsGpu must match LoadHiZTestParams in ModelMeshlet.hlsli.");
+
+    /// @brief MS の道の遮蔽の段（MeshletOcclusionGpu::m_phase。ModelMeshlet.hlsli の MESHLET_OCCLUSION_PHASE_*）。
+    inline constexpr std::uint32_t kMeshletOcclusionPhaseEarly = 1;
+    inline constexpr std::uint32_t kMeshletOcclusionPhaseLate = 2;
+
+    /// @brief MS の道の遮蔽の試しの値（GPU の並び。ModelMeshlet.hlsli の LoadMeshletOcclusion。視点と段ごとにリングへ 1 つ書き、MeshletCB の
+    ///        g_meshletOcclusionIndex にリングの頭からの位置を入れる。DOD-2 の ⑪）。
+    /// @note  1 段目: 前のフレームの山（m_previous）で隠れていない塊を描く。2 段目: 1 段目と同じ試しをやり直して、前のフレームの山で隠れていた塊だけを、
+    ///        今のフレームの山（m_current。段の数が 0 なら試さず全部見えた扱い）で試して、見えた塊を描く。
+    struct MeshletOcclusionGpu final {
+        std::uint32_t m_phase = 0;           ///< kMeshletOcclusionPhaseEarly か kMeshletOcclusionPhaseLate
+        std::uint32_t m_previousPyramid = 0; ///< 前のフレームの山の SRV
+        std::uint32_t m_currentPyramid = 0;  ///< 今のフレームの山の SRV（2 段目だけ）
+        std::uint32_t m_padding = 0;
+        HiZTestParamsGpu m_previous;
+        HiZTestParamsGpu m_current;
+    };
+    static_assert(sizeof(MeshletOcclusionGpu) == 208, "MeshletOcclusionGpu must match LoadMeshletOcclusion in ModelMeshlet.hlsli.");
+
+    /// @brief CPU の試しの値を GPU の並びにする（params が nullptr なら段の数 0 の「試さない」）。
+    [[nodiscard]] HiZTestParamsGpu MakeHiZTestParamsGpu(const HiZTestParams* params);
 
     /// @brief 1 段目で描くか（決まり 2・3。OcclusionCullCS.hlsl と同じ）。
     [[nodiscard]] constexpr bool DecideOcclusionPhase1(bool isHistoryValid, bool isNewSlot, bool wasVisible) { return !isHistoryValid || isNewSlot || wasVisible; }
@@ -160,11 +199,21 @@ namespace Engine {
         /// @brief 2 段目（同じフレームの山で試し、履歴を書き、新しく見えた物を描く）。hiZ が nullptr なら全部見えた扱い。
         void RecordPhase2(RenderContext& context, RenderItemDrawer& drawer, const HiZFrame* hiZ);
 
-        /// @brief context の視点に、このフレームの候補があるか（HiZPass が山を作るかを決める）。
+        /// @brief context の視点に、このフレームの候補（MS の道の組も）があるか（HiZPass が山を作るかを決める）。
         [[nodiscard]] bool HasCandidates(const RenderContext& context) const;
+
+        /// @brief 前のフレームの山を引くパス（借用。MS の道の遮蔽。DOD-2 の ⑪）。StandardRenderPasses が HiZPass を作った後に置く。
+        void SetHiZPass(const HiZPass* hiZPass) { m_hiZPass = hiZPass; }
+
+        /// @brief MS の道の組を 1 段目で描く前に呼ぶ（DOD-2 の ⑪）。遮蔽で試すなら、試しの値（MeshletOcclusionGpu）のリングの位置を返し、組を 2 段目のために覚える。
+        /// @return 試さない（遮蔽が切ってある、前のフレームの山が無い、履歴が使えない（決まり 2）、リングが溢れた）なら std::nullopt（組は全部描く）
+        [[nodiscard]] std::optional<std::uint32_t> AddMeshShaderRun(RenderContext& context, std::span<const RenderItem> run);
 
         /// @brief メインの視点の、数フレーム前の数。
         [[nodiscard]] const OcclusionStats& GetStats() const { return m_stats; }
+
+        /// @brief メインの視点の頂点シェーダーの道が、隠れる物が少ないので休んでいるか（DOD-2 の ⑬a）。
+        [[nodiscard]] bool IsMainResting() const { return m_idleGate.IsResting(); }
 
     private:
         /// @brief 視点ごとの値。
@@ -178,12 +227,18 @@ namespace Engine {
             bool m_hasFrame = false;                     ///< 前に描いたか
             bool m_isHistoryValid = false;               ///< この視点の今のフレームの履歴が使えるか
             bool m_isActive = false;                     ///< この視点で、このフレームに組を受けているか
+            bool m_acceptsVertexRuns = false;            ///< この視点で、このフレームに頂点シェーダーの道の組を受けるか（休み。DOD-2 の ⑬a）
             std::vector<const RenderItem*> m_groupItems; ///< 組の頭の要求（描く部品が状態を置く）
             std::vector<OcclusionGroupGpu> m_groups;
             std::vector<OcclusionCandidateGpu> m_candidates;
             std::uint32_t m_candidateOffset = 0; ///< リングに書いた候補の頭（1 段目で書き、2 段目も読む）
             std::uint32_t m_groupOffset = 0;
             bool m_isUploaded = false;
+            // MS の道の遮蔽（DOD-2 の ⑪）
+            std::optional<HiZFrame> m_meshShaderHistory;                    ///< 1 段目で試した前のフレームの山（2 段目も同じ物で試し直す。無ければ試さない）
+            std::optional<std::uint32_t> m_meshShaderEarlyOffset;           ///< 1 段目の試しの値のリングの位置（最初の組で書く）
+            std::vector<std::span<const RenderItem>> m_meshShaderRuns;      ///< 1 段目で試した組（2 段目でもう 1 回起こす）
+            bool m_hasMeshShaderRuns = false;                               ///< この視点で MS の道の組を描いたか（試さなかった組も。山を作るかを決める）
         };
 
         [[nodiscard]] ViewState* FindView(const RenderContext& context);
@@ -197,8 +252,12 @@ namespace Engine {
         /// @brief 読み戻しの済んだ数を受け取る。
         void PollStats();
 
+        /// @brief MS の道の 2 段目（同じ組をもう 1 回起こす。DOD-2 の ⑪）。
+        void RecordMeshShaderLate(RenderContext& context, RenderItemDrawer& drawer, ViewState& view, const HiZFrame* hiZ);
+
         GraphicsDevice* m_device = nullptr;             ///< 借用
         RenderSystem* m_renderSystem = nullptr;         ///< 借用
+        const HiZPass* m_hiZPass = nullptr;             ///< 借用（MS の道の遮蔽の前のフレームの山。DOD-2 の ⑪）
         PipelineStateCache* m_pipelineStates = nullptr; ///< 借用
         std::shared_ptr<ComputeShader> m_cullShader;
         Microsoft::WRL::ComPtr<ID3D12CommandSignature> m_commandSignature;
@@ -215,5 +274,7 @@ namespace Engine {
         std::vector<GpuReadbackTicket> m_statsTickets;
         std::uint64_t m_statsFrame = 0; ///< メインの視点の 2 段目の回数（数の読み戻しを間引く）
         OcclusionStats m_stats;
+        OcclusionIdleGate m_idleGate; ///< メインの視点の頂点シェーダーの道の休み（DOD-2 の ⑬a）
+        bool m_wasEnabled = false;    ///< 前のフレームに遮蔽が入っていたか（入れ直したら休みを解く）
     };
 } // namespace Engine

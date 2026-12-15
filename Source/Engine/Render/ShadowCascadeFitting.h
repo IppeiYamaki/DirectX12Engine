@@ -19,4 +19,8 @@ namespace Engine {
     ///        球の中心は、光の向きの空間で 1 テクセルの格子に合わせて動かす（カメラを動かしたときに、影の縁の画素が揺れないように）。
     ///        光の手前の物も影を落とすように、見る位置を球の手前へ影の距離だけ離す（深度の範囲は 球の直径 + 影の距離）。
     [[nodiscard]] ShadowCascades FitShadowCascades(const RenderView& view, const LightData& light, std::uint32_t tileSize);
+
+    /// @brief レイの影のフレームで、草木の影の絵の段を作る影の距離（LightData::m_vegetationShadowDistance が 0 より大きい有限の値なら、それを影の距離で切った値。
+    ///        ほかは影の距離。RenderSystem::Draw が、この距離にした光の写しで FitShadowCascades を呼ぶ。T1 の形 M）。
+    [[nodiscard]] float ResolveVegetationShadowDistance(const LightData& light);
 } // namespace Engine

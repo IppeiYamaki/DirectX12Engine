@@ -2,7 +2,9 @@
 
 #include <cstdint>
 
+#include "Engine/Render/AntiAliasingMode.h"
 #include "Engine/Render/AutoExposure.h"
+#include "Engine/Render/FixedOutput.h"
 #include "Engine/Render/ToneMappingMode.h"
 #include "Engine/Scene/Component.h"
 #include "Engine/Scene/Reflection/TypeBuilderFwd.h"
@@ -98,6 +100,33 @@ namespace Engine {
         void SetFxaaEnabled(bool isEnabled) { m_isFxaaEnabled = isEnabled; }
         [[nodiscard]] bool IsFxaaEnabled() const { return m_isFxaaEnabled; }
 
+        /// @brief 縁の取り方（MSAA / TAA / なし。既定 AntiAliasingMode::Msaa で、エンジンの MSAA の数で描く。Taa は場面を 1 サンプルで、画素より小さくずらして描き、
+        ///        前のフレームの絵と混ぜる。None は 1 サンプルで何も掛けない。FXAA とは別の欄。TAA の t2）。Scene の窓の視点も、このカメラの値で描く。
+        void SetAntiAliasingMode(AntiAliasingMode mode);
+        [[nodiscard]] AntiAliasingMode GetAntiAliasingMode() const { return m_antiAliasingMode; }
+
+        /// @brief TAA の履歴の重み（kMinTaaHistoryWeight〜kMaxTaaHistoryWeight。既定 0.9。大きいほど縁がなめらかで、動いた所の残りが長い。範囲の外はアサートし、置かない）。
+        void SetTaaHistoryWeight(float weight);
+        [[nodiscard]] float GetTaaHistoryWeight() const { return m_taaHistoryWeight; }
+
+        /// @brief TAA のジッターの並びの長さ（8 か 16。既定 8。16 は止まった絵の縁がよりなめらかになるが、揃うまでのフレームが長い。ほかの数はアサートし、置かない）。
+        void SetTaaJitterLength(std::uint32_t length);
+        [[nodiscard]] std::uint32_t GetTaaJitterLength() const { return m_taaJitterLength; }
+
+        /// @brief TAA の描く解像度（出力に対する 1 辺の百分率。kTaaRenderScalePercents の 100 / 77 / 67 / 59 / 50 のどれか。既定 100。ほかの値はアサートし、置かない）。
+        ///        縁の取り方が Taa のときだけ効き、100 未満なら場面を小さく描いて、TAA で出力の大きさへ引き上げる（TAA の t3）。Scene の窓の視点も、このカメラの値で描く。
+        void SetTaaRenderScalePercent(std::uint32_t percent);
+        [[nodiscard]] std::uint32_t GetTaaRenderScalePercent() const { return m_taaRenderScalePercent; }
+
+        /// @brief 固定の出力の大きさ（画素。幅と高さの両方が 1 以上のときだけ効く。既定 0 × 0 で off。1 辺は 0〜kMaxFixedOutputSize で、ほかはアサートし、置かない。Game02 の D-017）。
+        ///        メインの視点のカメラの間、場面・ポストエフェクト・字と絵の全部をこの大きさで描き、窓へ点のまま整数倍に引き伸ばしてから線形で縮めて出す（縦横の比を保ち、
+        ///        足りない向きは黒い帯。比の差が 1% より小さい窓は窓いっぱい）。EngineServices::GetViewport はこの大きさを返す。Scene の窓の視点には効かない。
+        void SetFixedOutputSize(std::uint32_t width, std::uint32_t height);
+        void SetFixedOutputWidth(std::uint32_t width);
+        void SetFixedOutputHeight(std::uint32_t height);
+        [[nodiscard]] std::uint32_t GetFixedOutputWidth() const { return m_fixedOutputWidth; }
+        [[nodiscard]] std::uint32_t GetFixedOutputHeight() const { return m_fixedOutputHeight; }
+
         /// @brief 遮蔽（AO。場面の的の深度から、画素ごとに短い光線を DXR の専用のパイプラインで飛ばし、物の接する所と隅を暗くする。ポストエフェクトの前に
         ///        場面の色に掛ける）を使うか。既定 false。DXR の GPU が要り、無い GPU では RenderSystem が Warn を 1 回出して、off として描く（7c-2）。
         void SetAmbientOcclusionEnabled(bool isEnabled) { m_isAmbientOcclusionEnabled = isEnabled; }
@@ -186,6 +215,12 @@ namespace Engine {
         float m_outputGamma = 1.0f;
         bool m_isDitherEnabled = false;
         bool m_isFxaaEnabled = false;
+        AntiAliasingMode m_antiAliasingMode = AntiAliasingMode::Msaa;
+        float m_taaHistoryWeight = kDefaultTaaHistoryWeight;
+        std::uint32_t m_taaJitterLength = kDefaultTaaJitterLength;
+        std::uint32_t m_taaRenderScalePercent = kDefaultTaaRenderScalePercent;
+        std::uint32_t m_fixedOutputWidth = 0;  ///< 固定の出力の幅（0 なら off。Game02 の D-017）
+        std::uint32_t m_fixedOutputHeight = 0; ///< 固定の出力の高さ（同じ）
         bool m_isAmbientOcclusionEnabled = false;
         float m_ambientOcclusionRadius = 1.0f;
         float m_ambientOcclusionStrength = 1.0f;

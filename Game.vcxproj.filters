@@ -150,10 +150,40 @@
     <ClCompile Include="Source\Game\Scenes\Tests\PathTraceTestScene.cpp">
       <Filter>Source\Game\Scenes\Tests</Filter>
     </ClCompile>
+    <ClCompile Include="Source\Game\Scenes\Tests\PathTraceEnvironmentTestScene.cpp">
+      <Filter>Source\Game\Scenes\Tests</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Scenes\Tests\TaaTestController.cpp">
+      <Filter>Source\Game\Scenes\Tests</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Scenes\Tests\FixedOutputTestController.cpp">
+      <Filter>Source\Game\Scenes\Tests</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Scenes\Tests\FixedOutputTestScene.cpp">
+      <Filter>Source\Game\Scenes\Tests</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Scenes\Tests\TaaTestScene.cpp">
+      <Filter>Source\Game\Scenes\Tests</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Scenes\Tests\RenderBaselineTerrainView.cpp">
+      <Filter>Source\Game\Scenes\Tests</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Scenes\Tests\RenderBaselineTestScene.cpp">
+      <Filter>Source\Game\Scenes\Tests</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Scenes\Tests\RenderBaselineViews.cpp">
+      <Filter>Source\Game\Scenes\Tests</Filter>
+    </ClCompile>
     <ClCompile Include="Source\Game\Scenes\Tests\TestSceneHelp.cpp">
       <Filter>Source\Game\Scenes\Tests</Filter>
     </ClCompile>
     <ClCompile Include="Source\Game\Scenes\Demo\DemoPathTraceReferenceScene.cpp">
+      <Filter>Source\Game\Scenes\Demo</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Scenes\Demo\DemoPathTraceRoomScene.cpp">
+      <Filter>Source\Game\Scenes\Demo</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Scenes\Demo\DemoPunctualShadowScene.cpp">
       <Filter>Source\Game\Scenes\Demo</Filter>
     </ClCompile>
     <ClCompile Include="Source\Game\Scenes\Demo\DemoPbrScene.cpp">
@@ -172,6 +202,15 @@
       <Filter>Source\Game\Scenes\Demo</Filter>
     </ClCompile>
     <ClCompile Include="Source\Game\Scenes\Tests\PunctualShadowTestScene.cpp">
+      <Filter>Source\Game\Scenes\Tests</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Scenes\Tests\ScriptReloadTestScene.cpp">
+      <Filter>Source\Game\Scenes\Tests</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Scenes\Tests\TreeShadowTestScene.cpp">
+      <Filter>Source\Game\Scenes\Tests</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Scenes\Tests\TreeShadowTestTrees.cpp">
       <Filter>Source\Game\Scenes\Tests</Filter>
     </ClCompile>
     <ClCompile Include="Source\Game\Scenes\Demo\DemoLightsScene.cpp">
@@ -220,6 +259,12 @@
       <Filter>Source\Game\Scenes</Filter>
     </ClCompile>
     <ClCompile Include="Source\Game\Scenes\Tests\InertializationTestScene.cpp">
+      <Filter>Source\Game\Scenes\Tests</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Scenes\Tests\WorldTextTestScene.cpp">
+      <Filter>Source\Game\Scenes\Tests</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\Scenes\Tests\ArmBodyTestScene.cpp">
       <Filter>Source\Game\Scenes\Tests</Filter>
     </ClCompile>
     <ClCompile Include="Source\Game\Scenes\LoadingScene.cpp">
@@ -305,10 +350,40 @@
     <ClInclude Include="Source\Game\Scenes\Tests\PathTraceTestScene.h">
       <Filter>Source\Game\Scenes\Tests</Filter>
     </ClInclude>
+    <ClInclude Include="Source\Game\Scenes\Tests\PathTraceEnvironmentTestScene.h">
+      <Filter>Source\Game\Scenes\Tests</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Scenes\Tests\TaaTestController.h">
+      <Filter>Source\Game\Scenes\Tests</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Scenes\Tests\FixedOutputTestController.h">
+      <Filter>Source\Game\Scenes\Tests</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Scenes\Tests\FixedOutputTestScene.h">
+      <Filter>Source\Game\Scenes\Tests</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Scenes\Tests\TaaTestScene.h">
+      <Filter>Source\Game\Scenes\Tests</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Scenes\Tests\RenderBaselineTerrainView.h">
+      <Filter>Source\Game\Scenes\Tests</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Scenes\Tests\RenderBaselineTestScene.h">
+      <Filter>Source\Game\Scenes\Tests</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Scenes\Tests\RenderBaselineViews.h">
+      <Filter>Source\Game\Scenes\Tests</Filter>
+    </ClInclude>
     <ClInclude Include="Source\Game\Scenes\Tests\TestSceneHelp.h">
       <Filter>Source\Game\Scenes\Tests</Filter>
     </ClInclude>
     <ClInclude Include="Source\Game\Scenes\Demo\DemoPathTraceReferenceScene.h">
+      <Filter>Source\Game\Scenes\Demo</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Scenes\Demo\DemoPathTraceRoomScene.h">
+      <Filter>Source\Game\Scenes\Demo</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Scenes\Demo\DemoPunctualShadowScene.h">
       <Filter>Source\Game\Scenes\Demo</Filter>
     </ClInclude>
     <ClInclude Include="Source\Game\Scenes\Demo\DemoPbrScene.h">
@@ -327,6 +402,15 @@
       <Filter>Source\Game\Scenes\Demo</Filter>
     </ClInclude>
     <ClInclude Include="Source\Game\Scenes\Tests\PunctualShadowTestScene.h">
+      <Filter>Source\Game\Scenes\Tests</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Scenes\Tests\ScriptReloadTestScene.h">
+      <Filter>Source\Game\Scenes\Tests</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Scenes\Tests\TreeShadowTestScene.h">
+      <Filter>Source\Game\Scenes\Tests</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Scenes\Tests\TreeShadowTestTrees.h">
       <Filter>Source\Game\Scenes\Tests</Filter>
     </ClInclude>
     <ClInclude Include="Source\Game\Scenes\Demo\DemoLightsScene.h">
@@ -423,6 +507,12 @@
       <Filter>Source\Game\Scenes</Filter>
     </ClInclude>
     <ClInclude Include="Source\Game\Scenes\Tests\InertializationTestScene.h">
+      <Filter>Source\Game\Scenes\Tests</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Scenes\Tests\WorldTextTestScene.h">
+      <Filter>Source\Game\Scenes\Tests</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\Scenes\Tests\ArmBodyTestScene.h">
       <Filter>Source\Game\Scenes\Tests</Filter>
     </ClInclude>
     <ClInclude Include="Source\Game\Scenes\LoadingScene.h">

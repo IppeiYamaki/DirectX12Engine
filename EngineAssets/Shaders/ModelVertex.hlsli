@@ -78,6 +78,15 @@ void LoadVertexFlowVS(uint vertexId, float3 restPosition, float3 restNormal, ino
     Out.RestPosition = restPosition * length(LoadObjectWorld()[0].xyz);
 }
 
+// 輪郭線の押し出す太さ（ワールドの長さ。worldPosition は押し出す前のワールドの位置）。速度の段（MotionVectorOutlineVS）も同じ太さを使う
+float ComputeOutlineWidth(float3 worldPosition, float outlineScale)
+{
+    // 押し出す前の位置の深さ（透視投影ではカメラからの深さ、平行投影では 1）での、1 ピクセルのワールドの大きさ
+    const float pixelSize = mul(float4(worldPosition, 1.0f), g_viewProjection).w * g_pixelSizePerDepth;
+    return g_outlineScreenPixels > 0.0f ? g_outlineScreenPixels * outlineScale * pixelSize
+                                        : g_outlineSize * outlineScale * max(OUTLINE_WORLD_PER_SIZE, OUTLINE_MIN_PIXELS_PER_SIZE * pixelSize);
+}
+
 // モデルの空間の頂点を、法線の向きに 3 次元で押し出した殻のクリップ空間の位置にする（Outline）。
 // 押し出す量は、近くではワールドの長さで決め、遠くでも画面で最小のピクセル数を保つ（どちらも Material の太さと、頂点ごとの倍率に比例する）。
 // 画面の太さの形（g_outlineScreenPixels が 0 より大きい。9m8c）は、その深さの 1 ピクセルのワールドの大きさ × ピクセル数（距離によらず画面の上の太さが同じ）
@@ -87,11 +96,7 @@ float4 MakeOutlinePosition(float3 position, float3 normal, float outlineScale)
     const float3 worldPosition = mul(float4(position, 1.0f), world).xyz;
     // 物を拡大しても輪郭線のワールドの太さが変わらないように、ワールドの法線の長さを 1 に直す
     const float3 worldNormal = normalize(mul(normal, (float3x3)world));
-    // 押し出す前の位置の深さ（透視投影ではカメラからの深さ、平行投影では 1）での、1 ピクセルのワールドの大きさ
-    const float pixelSize = mul(float4(worldPosition, 1.0f), g_viewProjection).w * g_pixelSizePerDepth;
-    const float width = g_outlineScreenPixels > 0.0f ? g_outlineScreenPixels * outlineScale * pixelSize
-                                                     : g_outlineSize * outlineScale * max(OUTLINE_WORLD_PER_SIZE, OUTLINE_MIN_PIXELS_PER_SIZE * pixelSize);
-    return mul(float4(worldPosition + worldNormal * width, 1.0f), g_viewProjection);
+    return mul(float4(worldPosition + worldNormal * ComputeOutlineWidth(worldPosition, outlineScale), 1.0f), g_viewProjection);
 }
 
 // 輪郭線の押し出す向きと太さの倍率を選ぶ（印が off なら頂点の法線と元の倍率。on なら平均した向きと、元の倍率に面からの距離を保つ倍率を掛けた物）。

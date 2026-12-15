@@ -117,7 +117,7 @@ namespace Engine {
     ///        次のフレームは、押しているが押されたにはならない（メニューを閉じたボタンや取り消しの Esc で、そのまま次の操作が動かないように）。
     ///        Input の取られている印（ImGui がキーボードやマウスを使っている間）は、元の値が 0 になる形でそのまま効く（押したままだった操作は「離された」になる）。
     ///        「次に押された物を割り当てる」（ListenForNextBinding）は、押す物だけを聞く。聞いている間は全部の操作が押していない・0。
-    ///        主のスレッドからだけ使う。取り除く口は無い（起動時に登録して、終わりまで持つ）。
+    ///        主のスレッドからだけ使う。取り除く口は Clear だけ（起動時に登録して、終わりまで持つ。Game の DLL の差し替えでは、登録し直す前に全部消す）。
     class InputActions final {
     public:
         /// @brief 押す物でない元（トリガー、スティックの成分）を Button に割り当てたときに、押しているとみなす値。
@@ -149,6 +149,10 @@ namespace Engine {
 
         /// @brief 操作の割り当てを全部消す。
         void ClearBindings(InputActionId action);
+
+        /// @brief 組・操作・割り当てを全部消し、聞くのもやめる（Game の DLL を差し替える前に、Application が呼ぶ。新しい Game が IGame::OnInitialize で
+        ///        登録し直す。前の持ち手は使えなくなる。エンジン化の E4 ②）。Engine は組を持たない。
+        void Clear();
 
         /// @brief 名前から組の持ち手（無ければ std::nullopt。大文字と小文字を区別する）。
         [[nodiscard]] std::optional<InputActionMapId> FindMap(std::string_view name) const;

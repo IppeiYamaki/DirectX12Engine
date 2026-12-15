@@ -81,7 +81,7 @@ namespace Engine {
         }
         const std::filesystem::path& shaderDirectory = renderSystem.GetShaderDirectory();
         if (!CreateRootSignature() || !CreateStateObject(shaderDirectory) || !CreateShaderTable() || !CreateBlurPipelineState(shaderDirectory) || !CreateApplyPipelineStates() ||
-            !CreateTextures(RenderViewId::Main, renderSystem.GetOutputWidth(), renderSystem.GetOutputHeight())) {
+            !CreateTextures(RenderViewId::Main, renderSystem.GetRenderWidth(RenderViewId::Main), renderSystem.GetRenderHeight(RenderViewId::Main))) {
             Finalize();
             return false;
         }

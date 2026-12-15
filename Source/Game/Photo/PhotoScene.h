@@ -42,6 +42,8 @@ struct PhotoRenderOverrides {
     std::optional<bool> m_isOcclusionCullingEnabled;              ///< 遮蔽のカリングをするか（値があれば、Scene の間だけ RenderSystem に置く。DOD-2 の ⑧'）
     std::optional<bool> m_isFrustumCullingEnabled;                ///< 視錐台のカリングをするか（値があれば、Debug の窓の「撮影」の見出しに、見えた数と切った数を出す）
     std::optional<float> m_lodBias;                               ///< LOD の品質の偏り（Application::SetLodBias。終了時に settings.json に残るので、出るときに戻す）
+    std::optional<bool> m_isPathTraced;                           ///< メインの視点をパストレースで描くか（RenderSystem::SetPathTracedView。Debug と Development だけ効き、
+                                                                  ///< 使えない GPU と Release ではラスターのまま。値が変わったときだけ入れるので、その後に Game の窓の「表示」で選んだ描き方は残る）
 };
 
 /// @brief 撮影のカメラの、用意した置き場所 1 つ。

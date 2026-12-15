@@ -164,6 +164,9 @@ namespace Engine {
         std::optional<PathTraceSceneTables> m_pathTraceTables;                         ///< 最後の Build で作った表
         std::vector<PathTraceMaterial> m_pathTraceMaterials;                           ///< 材質の表の行（毎フレーム使い回す）
         std::vector<PathTraceWetness> m_pathTraceWetness;                              ///< 幾何ごとの濡れの表の行（幾何の表と同じ番号。毎フレーム使い回す。濡れの仕組みの wt5）
+        std::vector<PathTraceEmissiveGeometry> m_pathTraceEmissiveGeometries;          ///< 発光の幾何の一覧（毎フレーム使い回す。PT5）
+        std::vector<std::uint32_t> m_pathTraceEmissiveBases;                           ///< 幾何ごとの発光の三角形の表の中の最初の行（幾何の表と同じ番号。無い物は kPathTraceNoEmissiveBase。PT5）
+        bool m_hasWarnedEmissiveOverflow = false;                                      ///< 発光の三角形の表の上限の Warn を出したか（1 回だけ出す。PT5）
         std::unordered_map<const Material*, std::uint32_t> m_pathTraceMaterialIndices; ///< Material ごとの行の番号（毎フレーム空にする）
 #endif
     };

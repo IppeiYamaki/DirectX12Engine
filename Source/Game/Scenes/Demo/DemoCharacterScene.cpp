@@ -1,6 +1,7 @@
 #include "Game/Scenes/Demo/DemoCharacterScene.h"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cwctype>
 #include <format>
@@ -46,6 +47,10 @@ namespace {
     constexpr float kSunAzimuthDegrees = -38.0f;
     constexpr float kSunIntensity = 1.8f;
     constexpr float kShadowDistance = 12.0f;
+    /// @brief 「止める」の歩きのフレーム（30 fps。腕が胴の横を通るフレーム）。
+    constexpr float kStopFrame = 12.0f;
+    /// @brief 動きの名前（キー 1 の順）。
+    constexpr std::array<const wchar_t*, 3> kMotionNames = { L"歩く", L"回る", L"止める" };
     /// @brief 人形が向く点（カメラの 1 か所目の方。同じ高さの点を向くので傾かない）。
     const Engine::Vector3 kFacingPoint(0.0f, 0.0f, -6.0f);
 
@@ -131,7 +136,7 @@ namespace {
 
 DemoCharacterScene::DemoCharacterScene(const PhotoContext& context)
     : PhotoScene(PhotoSceneId::Character, context, L"4 人形（X Bot と VRoid）",
-          L"1: 動き（歩く ⇄ 回る）　2: 揺れ on ⇄ off　3: シャドウマップ ⇄ レイの影　4: VRM の材質（MToon ⇄ PBR）") {}
+          L"1: 動き（歩く → 回る → 止める）　2: 揺れ on ⇄ off　3: シャドウマップ ⇄ レイの影　4: VRM の材質（MToon ⇄ PBR）　5: 腕の押し出し（自動 ⇄ 切る）") {}
 
 void DemoCharacterScene::BuildScene() {
     const PhotoMeshes& meshes = GetKit().m_meshes;
@@ -157,6 +162,7 @@ void DemoCharacterScene::BuildScene() {
     const float firstX = -static_cast<float>(list.m_models.size() - (list.m_models.empty() ? 0 : 1)) * kSpacing * 0.5f;
     float maxHeight = 0.0f;
     Engine::Vector3 faceTarget(0.0f, 1.4f, 0.0f); // 顔と髪を見る点（最後に置いた人形の頭。並べ方では右の VRoid）
+    Engine::Vector3 chestTarget(0.0f, 1.1f, 0.0f); // 腕と胴を見る点（最後に置いた人形の胸）
     for (std::size_t i = 0; i < list.m_models.size(); ++i) {
         const std::filesystem::path& path = list.m_models[i];
         Engine::Model pbr = assets.LoadModel(path, GetKit().m_pbrShader);
@@ -177,6 +183,7 @@ void DemoCharacterScene::BuildScene() {
         maxHeight = std::max(maxHeight, height * scale);
         const Engine::Vector3 position(firstX + static_cast<float>(i) * kSpacing, kStageHeight - boundsMin.y * scale, 0.0f);
         faceTarget = Engine::Vector3(position.x, kStageHeight + height * scale * 0.88f, 0.0f);
+        chestTarget = Engine::Vector3(position.x, kStageHeight + height * scale * 0.62f, 0.0f);
 
         Engine::GameObject& object = CreateObject(std::format("Character{}", i));
         Engine::Transform& transform = object.GetTransform();
@@ -198,11 +205,12 @@ void DemoCharacterScene::BuildScene() {
         ShowStatus(L"人形が無い。利用者のフォルダの photo_characters.json に書く");
     }
 
-    // カメラ: 全員、顔と髪の揺れ（右の人形の斜め前から）、足元の影
+    // カメラ: 全員、顔と髪の揺れ（右の人形の斜め前から）、足元の影、腕と胴（右の人形の上半身を前から。腕の押し出し）
     SetCameraPoses({
         { Engine::Vector3(0.0f, std::max(maxHeight, 1.2f) * 0.85f, -4.6f), Engine::Vector3(0.0f, 0.95f, 0.0f), 45.0f },
         { faceTarget + Engine::Vector3(0.7f, 0.05f, -1.2f), faceTarget + Engine::Vector3(0.0f, -0.08f, 0.0f), 40.0f },
         { Engine::Vector3(1.8f, 0.6f, -2.6f), Engine::Vector3(0.2f, 0.1f, 0.4f), 50.0f },
+        { chestTarget + Engine::Vector3(0.35f, 0.05f, -1.7f), chestTarget, 40.0f },
     });
     ApplyState();
 }
@@ -210,7 +218,7 @@ void DemoCharacterScene::BuildScene() {
 void DemoCharacterScene::OnVariantKey(std::size_t index) {
     switch (index) {
     case 0:
-        m_isSpinning = !m_isSpinning;
+        m_motionIndex = (m_motionIndex + 1) % kMotionNames.size();
         break;
     case 1:
         m_isSpringBoneEnabled = !m_isSpringBoneEnabled;
@@ -221,19 +229,23 @@ void DemoCharacterScene::OnVariantKey(std::size_t index) {
     case 3:
         m_isMToon = !m_isMToon;
         break;
+    case 4:
+        m_isArmPushOn = !m_isArmPushOn;
+        break;
     default:
         return;
     }
     ApplyState();
-    ShowStatus(std::format(L"動き: {}　揺れ {}　影: {}　VRM: {}", m_isSpinning ? L"回る" : L"歩く", OnOff(m_isSpringBoneEnabled),
-        m_isRayTraced ? L"レイの影" : L"シャドウマップ", m_isMToon ? L"MToon" : L"PBR"));
+    ShowStatus(std::format(L"動き: {}　揺れ {}　影: {}　VRM: {}　腕の押し出し: {}", kMotionNames[m_motionIndex], OnOff(m_isSpringBoneEnabled),
+        m_isRayTraced ? L"レイの影" : L"シャドウマップ", m_isMToon ? L"MToon" : L"PBR", m_isArmPushOn ? L"自動" : L"切る"));
 }
 
 void DemoCharacterScene::ApplyState() {
     if (Engine::GameObject* sun = Resolve(m_sun)) {
         sun->GetComponent<Engine::LightComponent>().SetShadowTechnique(m_isRayTraced ? Engine::ShadowTechnique::RayTraced : Engine::ShadowTechnique::ShadowMap);
     }
-    const std::shared_ptr<const Engine::MotionClip>& motion = m_isSpinning ? m_spin : m_walk;
+    const std::shared_ptr<const Engine::MotionClip>& motion = m_motionIndex == 1 ? m_spin : m_walk;
+    const bool isStopped = m_motionIndex == 2;
     for (const Character& character : m_characters) {
         Engine::GameObject* object = Resolve(character.m_object);
         if (object == nullptr) {
@@ -247,6 +259,17 @@ void DemoCharacterScene::ApplyState() {
                 animator.PlayMotion();
             }
         }
+        // 止める: 歩きの決まったフレームに置いて止める（LateUpdate は回るので、腕の押し出しの on と off はこの姿勢に効く）。止めるのをやめたら続きから再生する
+        if (motion != nullptr) {
+            if (isStopped) {
+                animator.SetMotionFrame(kStopFrame);
+                animator.PauseMotion();
+            }
+            else if (!animator.IsMotionPlaying()) {
+                animator.PlayMotion();
+            }
+        }
+        animator.SetArmBodyPushMode(m_isArmPushOn ? Engine::ArmBodyPushMode::Auto : Engine::ArmBodyPushMode::Off);
         // 揺れものを止めると、次の LateUpdate から揺れものなしで計算する（髪とスカートは動きの姿勢のまま）
         animator.SetSpringBoneEnabled(m_isSpringBoneEnabled);
         if (!character.m_mtoon.empty()) {

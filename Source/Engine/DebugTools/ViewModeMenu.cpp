@@ -45,7 +45,7 @@ namespace Engine {
         constexpr std::array kMaterialViews = { MaterialDebugView::BaseColor, MaterialDebugView::Normal, MaterialDebugView::VertexNormal, MaterialDebugView::Roughness,
             MaterialDebugView::Metallic, MaterialDebugView::Occlusion, MaterialDebugView::Emissive, MaterialDebugView::Wetness };
         constexpr std::array kLightViews = { MaterialDebugView::LightingOnly, MaterialDebugView::Shadow, MaterialDebugView::ShadowCascades, MaterialDebugView::PunctualLightCount };
-        constexpr std::array kShapeViews = { MaterialDebugView::WorldPosition };
+        constexpr std::array kShapeViews = { MaterialDebugView::WorldPosition, MaterialDebugView::Meshlet };
 
         /// @brief 通常でないときの、一覧の字の色（黄色）。
         constexpr ImVec4 kActiveTextColor(1.0f, 0.85f, 0.3f, 1.0f);
@@ -64,6 +64,9 @@ namespace Engine {
         }
         if (view == MaterialDebugView::Wetness) {
             return SelectDebugText(language, "濡れ", "Wetness");
+        }
+        if (view == MaterialDebugView::Meshlet) {
+            return SelectDebugText(language, "塊（メッシュレット）", "Meshlets");
         }
         if (view >= MaterialDebugView::DebugColorKey0 && view < MaterialDebugView::PunctualLightCount) {
             const std::size_t slot = index - static_cast<std::size_t>(MaterialDebugView::DebugColorKey0);
@@ -186,6 +189,15 @@ namespace Engine {
             ImGui::SetTooltip("%s", SelectDebugText(language, "蓄積したサンプルの数 / 目標と、やり直してからの秒（目標に届いたら止まる。黄色は届いた）",
                                          "Accumulated samples / target and seconds since the reset (stops at the target; yellow when reached)"));
         }
+        // 有限でない値の数（0 なら出さない。PT6）
+        if (const std::uint32_t nonFinite = pass.GetNonFiniteCount(); nonFinite > 0) {
+            ImGui::SameLine();
+            ImGui::TextUnformatted(std::format("{} {}", SelectDebugText(language, "有限でない:", "Non-finite:"), nonFinite).c_str());
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
+                ImGui::SetTooltip("%s", SelectDebugText(language, "やり直してから出た NaN・Inf のサンプルの数（0 として足している。GPU の数を少し遅れて読む）",
+                                             "Number of NaN or Inf samples since the reset (added as 0; read from the GPU a few frames late)"));
+            }
+        }
         ImGui::SameLine();
         int target = static_cast<int>(targetCount);
         ImGui::SetNextItemWidth(ImGui::GetFontSize() * 5.0f);
@@ -202,6 +214,94 @@ namespace Engine {
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
             ImGui::SetTooltip("%s", SelectDebugText(language, "絵の経路が向きを引く回数の上限（1〜64。既定 8）。3 回目からは、経路の重みに応じて確率で打ち切る",
                                          "How many times a path in the Image output may bounce (1-64, default 8). From the third bounce, paths end at random by their weight"));
+        }
+        // 光の引き方（PT4。計画の問 T32。PT5 から発光面にも効く。変えたらやり直す。3 つとも期待値は同じで、ノイズだけが違う）
+        static constexpr std::array<std::pair<const char*, const char*>, static_cast<std::size_t>(PathTraceEnvironmentSampling::Count)> kEnvironmentLabels = { {
+            { "MIS", "MIS" },
+            { "次イベント推定だけ", "Next event only" },
+            { "BSDF だけ", "BSDF only" },
+        } };
+        ImGui::SameLine();
+        const auto environmentIndex = static_cast<std::size_t>(pass.GetEnvironmentSampling());
+        const auto& environmentLabel = kEnvironmentLabels[environmentIndex];
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 9.0f);
+        if (ImGui::BeginCombo(SelectDebugText(language, "光の引き方###Light sampling", "Light sampling"),
+                SelectDebugText(language, environmentLabel.first, environmentLabel.second))) {
+            for (std::size_t index = 0; index < kEnvironmentLabels.size(); ++index) {
+                const bool isSelected = index == environmentIndex;
+                // 日本語は "<日本語>###<英語>"（FW12-DBG-002）。一覧の字（preview）には ### を付けない
+                const std::string itemLabel = language == DebugLanguage::Japanese ? std::format("{}###{}", kEnvironmentLabels[index].first, kEnvironmentLabels[index].second)
+                                                                                   : std::string(kEnvironmentLabels[index].second);
+                if (ImGui::Selectable(itemLabel.c_str(), isSelected) && !isSelected) {
+                    pass.SetEnvironmentSampling(static_cast<PathTraceEnvironmentSampling>(index));
+                }
+            }
+            ImGui::EndCombo();
+        }
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
+            ImGui::SetTooltip("%s", SelectDebugText(language,
+                                         "空から作る環境の光と、光る面の数え方。MIS は 環境の明るい所と光る面へ向けたレイと、BSDF で引いたレイの両方を重みで混ぜる（既定）。"
+                                         "ほかの 2 つは比べ用で、平均は同じになりノイズだけが違う。環境の光が off（一様な環境光）のときの環境と、スキンの物の光る面は、どれも BSDF のレイだけ",
+                                         "How the image path counts the environment light made from the sky and the light from emissive surfaces. MIS mixes rays toward "
+                                         "bright parts of the environment and toward emissive surfaces with rays drawn from the BSDF (default). The other two are for comparison: "
+                                         "the average is the same and only the noise differs. The environment with the environment light off (uniform ambient color) and "
+                                         "emissive skinned objects always use BSDF rays only"));
+        }
+        // 乱数の形（PT6 の 6b。計画の問 T35。変えたらやり直す。どちらも平均は同じで、ノイズの出方だけが違う）
+        static constexpr std::array<std::pair<const char*, const char*>, static_cast<std::size_t>(PathTraceSampler::Count)> kSamplerLabels = { {
+            { "Sobol", "Sobol" },
+            { "ハッシュ", "Hash" },
+        } };
+        ImGui::SameLine();
+        const auto samplerIndex = static_cast<std::size_t>(pass.GetSampler());
+        const auto& samplerLabel = kSamplerLabels[samplerIndex];
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 6.0f);
+        if (ImGui::BeginCombo(SelectDebugText(language, "乱数###Sampler", "Sampler"), SelectDebugText(language, samplerLabel.first, samplerLabel.second))) {
+            for (std::size_t index = 0; index < kSamplerLabels.size(); ++index) {
+                const bool isSelected = index == samplerIndex;
+                // 日本語は "<日本語>###<英語>"（FW12-DBG-002）。一覧の字（preview）には ### を付けない
+                const std::string itemLabel = language == DebugLanguage::Japanese ? std::format("{}###{}", kSamplerLabels[index].first, kSamplerLabels[index].second)
+                                                                                   : std::string(kSamplerLabels[index].second);
+                if (ImGui::Selectable(itemLabel.c_str(), isSelected) && !isSelected) {
+                    pass.SetSampler(static_cast<PathTraceSampler>(index));
+                }
+            }
+            ImGui::EndCombo();
+        }
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
+            ImGui::SetTooltip("%s", SelectDebugText(language,
+                                         "経路の乱数の作り方。Sobol は画素ごとにかき混ぜた低食い違いの点で、同じ spp でノイズが少ない（既定）。ハッシュは PT5 までの形で、比べ用。平均は同じ",
+                                         "How the path draws its random numbers. Sobol uses low-discrepancy points scrambled per pixel and has less noise at the same spp "
+                                         "(default). Hash is the form used up to PT5, for comparison. The average is the same"));
+        }
+        // 明るさの上限と経路の正則化（PT6 の 6c。計画の問 T36〜T38。変えたらやり直す。保存しない）
+        float luminanceClamp = pass.GetLuminanceClamp();
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 6.0f);
+        if (ImGui::InputFloat(SelectDebugText(language, "明るさの上限###Luminance clamp", "Luminance clamp"), &luminanceClamp, 0.0f, 0.0f, "%.1f",
+                ImGuiInputTextFlags_EnterReturnsTrue)) {
+            pass.SetLuminanceClamp(luminanceClamp);
+        }
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
+            ImGui::SetTooltip("%s", SelectDebugText(language,
+                                         "照り返しの 1 回の寄与の明るさ（輝度。露出の前の値）の上限。超えた分を色の比を保って縮め、白い点（ファイヤフライ）を抑える。"
+                                         "カメラから直接見える物と、最初に当たった面の直接光は縮めない。照り返しが少し暗くなる（偏り）。0 で切る。既定 20",
+                                         "Upper limit on the brightness (luminance, before exposure) of a single bounce contribution. Anything above is scaled down "
+                                         "with its color ratio kept, which suppresses bright speckles (fireflies). Things seen directly from the camera and the direct "
+                                         "light on the first hit are not scaled. Indirect light gets slightly darker (bias). 0 turns it off. Default 20"));
+        }
+        ImGui::SameLine();
+        float regularization = pass.GetRegularization();
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 6.0f);
+        if (ImGui::SliderFloat(SelectDebugText(language, "正則化###Regularization", "Regularization"), &regularization, 0.0f, 1.0f, "%.2f",
+                ImGuiSliderFlags_AlwaysClamp)) {
+            pass.SetRegularization(regularization);
+        }
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
+            ImGui::SetTooltip("%s", SelectDebugText(language,
+                                         "経路の正則化の強さ。2 回目以降に当たった面の粗さを、それまでに当たった面の粗さ × 強さ以上にする。"
+                                         "粗い面から鏡へ行く経路のノイズが減るが、光る筋（集光）がぼやける。0 で切る（既定）",
+                                         "Path regularization strength. The roughness of surfaces hit after the first is raised to at least the roughness seen so far "
+                                         "times this strength. Paths from rough surfaces into mirrors get less noisy, but caustics blur. 0 turns it off (default)"));
         }
         ImGui::SameLine();
         if (ImGui::Button(SelectDebugText(language, "やり直す###Reset", "Reset"))) {

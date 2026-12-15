@@ -50,8 +50,8 @@ void main(uint3 id : SV_DispatchThreadID)
         return;
     }
     RWByteAddressBuffer hits = ResourceDescriptorHeap[GetComputeIndex(WATERFALL_EMIT_SLOT_HITS)];
-    // 空きが少なければ生まない（読んでから取るまでに数が動いても、余白が吸う）
-    if ((int)hits.Load(GPU_PARTICLE_HITS_FREE_COUNT) < (int)g_wfMinFree)
+    // 空きが少なければ生まない（読んでから取るまでに数が動いても、余白が吸う。決まった順が on の間は、空きの列を使わないので見ない）
+    if (!IsGpuParticleDeterministicOrder(hits) && (int)hits.Load(GPU_PARTICLE_HITS_FREE_COUNT) < (int)g_wfMinFree)
     {
         return;
     }
@@ -85,12 +85,12 @@ void main(uint3 id : SV_DispatchThreadID)
         const float3 velocity = float3(0.0f, up, 0.0f) + forward * ((NextWaterfallRandom(seed) * 4.0f - 1.0f) * strength) +
                                 across * ((NextWaterfallRandom(seed) - 0.5f) * 2.0f * strength);
         const float life = max(2.0f * up / WATERFALL_EMIT_GRAVITY * 0.9f, 0.1f);
-        EmitGpuParticle(particles, freeList, hits, position, velocity, life, GPU_PARTICLE_KIND_WATERFALL_SPRAY);
+        EmitGpuParticleAt(particles, freeList, hits, position, velocity, life, GPU_PARTICLE_KIND_WATERFALL_SPRAY, index);
         return;
     }
     const float3 position = impact.xyz + across * (along * 1.1f) + forward * (NextWaterfallRandom(seed) * 2.0f - 0.5f) + float3(0.0f, 0.2f + NextWaterfallRandom(seed), 0.0f);
     const float3 velocity = float3(0.0f, 0.4f + NextWaterfallRandom(seed) * 0.8f, 0.0f) + forward * ((0.6f + NextWaterfallRandom(seed) * 1.4f) * strength) +
                             across * ((NextWaterfallRandom(seed) - 0.5f) * 0.6f);
     const float life = 2.5f + NextWaterfallRandom(seed) * 1.5f;
-    EmitGpuParticle(particles, freeList, hits, position, velocity, life, GPU_PARTICLE_KIND_WATERFALL_MIST);
+    EmitGpuParticleAt(particles, freeList, hits, position, velocity, life, GPU_PARTICLE_KIND_WATERFALL_MIST, index);
 }

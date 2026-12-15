@@ -35,6 +35,10 @@
     <CustomBuild Update="**\*MS.hlsl">
       <FrameworkShaderProfile>ms_6_6</FrameworkShaderProfile>
     </CustomBuild>
+    <!-- 増幅シェーダー（DOD-2 の ⑩。メッシュシェーダーの道の塊を選ぶ ModelAS など） -->
+    <CustomBuild Update="**\*AS.hlsl">
+      <FrameworkShaderProfile>as_6_6</FrameworkShaderProfile>
+    </CustomBuild>
     <CustomBuild Update="**\*Lib.hlsl">
       <FrameworkShaderProfile>lib_6_6</FrameworkShaderProfile>
     </CustomBuild>
@@ -192,6 +196,15 @@
       <PrecompiledHeader>Create</PrecompiledHeader>
     </ClCompile>
   </ItemGroup>
+  <!-- Game.dll の PDB（エンジン化の E4 ②）: Debug と Development は、リンクのたびに別の名前（Game_<時刻>.pdb）にする。スクリプトを読み直すとき、VS のデバッガーが
+       前の PDB を掴んでいても、次のリンクが止まらないように（exe は Game.dll を写してから読む。Engine/Core/GameModule.h）。名前が毎回変わるので、増分リンクは切る。
+       古い PDB は、exe の起動のときに GameModule が消す -->
+  <ItemDefinitionGroup Condition="'$(FrameworkSplitModules)' == 'true' and '$(FrameworkProjectRole)' == 'Game'">
+    <Link>
+      <ProgramDatabaseFile>$(OutDir)Game_$([System.DateTime]::Now.ToString("yyyyMMddHHmmssfff")).pdb</ProgramDatabaseFile>
+      <LinkIncremental>false</LinkIncremental>
+    </Link>
+  </ItemDefinitionGroup>
   <!-- Engine.dll が出す関数（エンジン化の E4 ①。ADR-0009）。Engine の .obj をコンパイルした後、リンクの前に、Tools/MakeExports/make_exports.py が .obj の記号から
        .def（Engine:: と Hub の Math の hub:: の関数）を中間のフォルダに作り、リンカーに渡す。Engine のヘッダーに dllexport を書かない。Python 3 が要る（PATH の python） -->
   <PropertyGroup Condition="'$(FrameworkSplitModules)' == 'true' and '$(FrameworkProjectRole)' == 'Engine'">

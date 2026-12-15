@@ -19,7 +19,8 @@ namespace Engine {
 ///        { "format": "photo_characters", "version": 1, "data": { "models": [ "<Assets からの相対パス>", ... ], "motions": { "walk": "<パス>", "spin": "<パス>" } } }。
 ///        置いてある物だけを並べ（3 体まで。2 体目が真ん中）、1 体も無ければ説明の行に案内を出す（Warn を 1 回）。
 ///        動きは、腰の前後と左右の移動を 0 にした写しを付ける（その場で動く）。VRoid には人型の移し（9m6）で同じ動きが付く。
-///        数字のキー: 1 動き（歩く ⇄ 回る）、2 揺れ（揺れもの on ⇄ off）、3 影（シャドウマップ ⇄ レイの影）、4 VRM の材質（MToon ⇄ PBR）。
+///        数字のキー: 1 動き（歩く → 回る → 止める）、2 揺れ（揺れもの on ⇄ off）、3 影（シャドウマップ ⇄ レイの影）、4 VRM の材質（MToon ⇄ PBR）、
+///        5 腕の押し出し（自動 ⇄ 切る。Animator::SetArmBodyPushMode）。「止める」は歩きの決まったフレームで止める（同じ姿勢で、押し出しの on と off を撮り比べる）。
 class DemoCharacterScene final : public PhotoScene {
 public:
     explicit DemoCharacterScene(const PhotoContext& context);
@@ -41,7 +42,8 @@ private:
     Engine::GameObjectHandle m_sun;
     std::shared_ptr<const Engine::MotionClip> m_walk; ///< 歩く（その場の写し。読めなければ nullptr）
     std::shared_ptr<const Engine::MotionClip> m_spin; ///< 回る（同じ）
-    bool m_isSpinning = false;                        ///< 回る動きか（false なら歩く）
+    std::size_t m_motionIndex = 0;                    ///< 動き（0 歩く、1 回る、2 歩きの決まったフレームで止める）
+    bool m_isArmPushOn = true;                        ///< 腕の押し出しを効かせるか（自動 ⇄ 切る）
     bool m_isSpringBoneEnabled = true;                ///< 揺れもので揺らすか
     bool m_isRayTraced = false;                       ///< レイの影か
     bool m_isMToon = true;                            ///< VRM を MToon で描くか

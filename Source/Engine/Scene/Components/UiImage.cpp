@@ -184,6 +184,7 @@ namespace Engine {
         item.m_layer = m_layer;
         item.m_orderInLayer = m_orderInLayer;
         item.m_hierarchyDepth = static_cast<std::uint8_t>(frame.m_depth < 255 ? frame.m_depth : 255);
+        item.m_isDrawnAtWindowResolution = frame.m_isDrawnAtWindowResolution;
         // 9 スライス（9e4b）: テクスチャの大きさがあれば、最大 9 枚に分けて積む（角と UV だけが違う。同じテクスチャの続きなので、SpritePass は 1 回で描く）
         if (IsUiNineSliceEnabled(m_nineSlice) && m_texture != nullptr && m_texture->GetWidth() > 0 && m_texture->GetHeight() > 0) {
             std::array<UiNineSlicePiece, 9> pieces;
@@ -200,7 +201,7 @@ namespace Engine {
     }
 
     bool UiImage::TryResolveFrame(UiResolvedFrame& outFrame) const {
-        return TryResolveUiFrame(GetGameObject(), m_layout, m_groupAlpha, GetServices().GetViewport(), GetScene().GetUiCanvasSettings(), outFrame);
+        return TryResolveUiFrame(GetGameObject(), m_layout, m_groupAlpha, m_isDrawnAtWindowResolution, GetServices().GetViewport(), GetScene().GetUiCanvasSettings(), outFrame);
     }
 
     void UiImage::Describe(TypeBuilder<UiImage>& t) {
@@ -284,6 +285,10 @@ namespace Engine {
             .Tooltip("自分と UI の子孫の色の A に掛ける", "Multiplies the alpha of this image and its UI descendants")
             .Speed(kGroupAlphaDragSpeed)
             .Range(0.0, 1.0);
+        // 窓の解像度で描く（L-2b）: 固定の出力の間、自分と UI の子孫を窓の解像度で描く（UI の親をたどって継ぐ）
+        ENGINE_PROPERTY(t, "drawnAtWindowResolution", IsDrawnAtWindowResolution, SetDrawnAtWindowResolution)
+            .Label("窓の解像度で描く", "Draw at window resolution")
+            .Tooltip("固定の出力の間、自分と UI の子孫を、窓へ引き伸ばした後に窓の解像度で描く", "While the fixed output is on, draws this and its UI descendants at the window resolution after the upscale");
         // 置き方（UiText と同じ 6 つの欄）。アンカーの最小と最大は 2 つ組のセッターに片方ずつ入れ、最小を最大より大きくしたら最大を、最大を最小より
         // 小さくしたら最小を一緒に動かす（読み込みの途中でも最小 ≤ 最大を崩さず、SetLayout のアサートに当たらないように）
         t.Property("anchorMin", &UiImage::GetAnchorMin,

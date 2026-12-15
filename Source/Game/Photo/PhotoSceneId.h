@@ -30,5 +30,7 @@ enum class PhotoSceneId : std::uint8_t {
     Weather, ///< 作品 1 の 4 天気（晴れ・雨・雪・霧・雷）
     Water, ///< 作品 1 の 2 水面と滝（屈折と水際、滝の幕、しぶきと霧）
     Occlusion, ///< 遮蔽のカリング（建物の格子の間の通りに小さな物。遮蔽の多い固定の場面。DOD-2 の ⑧'）
+    PathTraceRoom, ///< 作品 1 のパストレースの部屋（赤と緑の壁の箱の部屋。通常 ⇄ パストレースで照り返しを比べる）
+    PunctualShadow, ///< 作品 1 の点の光とスポットの影（夜の中庭。影 on ⇄ off、光の模様 on ⇄ off）
     Count,
 };

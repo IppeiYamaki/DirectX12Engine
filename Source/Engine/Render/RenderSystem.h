@@ -19,18 +19,24 @@
 #include "Engine/Graphics/GpuReadback.h"
 #include "Engine/Graphics/GraphicsDevice.h"
 #include "Engine/Graphics/PipelineStateCache.h"
+#include "Engine/Graphics/RenderTarget.h"
 #include "Engine/Graphics/ResourceStateTracker.h"
 #include "Engine/Graphics/Resources/ImageData.h"
 #include "Engine/Graphics/Texture.h"
 #include "Engine/Platform/WorkerThreads.h"
 #include "Engine/Render/AtmosphereTables.h"
 #include "Engine/Render/EnvironmentLighting.h"
+#include "Engine/Render/FixedOutput.h"
 #include "Engine/Render/FrameTimings.h"
 #include "Engine/Render/FrustumCulling.h"
+#include "Engine/Render/MeshShaderPath.h"
+#include "Engine/Render/MeshletCullDebug.h"
 #include "Engine/Render/OcclusionStats.h"
 #include "Engine/Render/IRenderPass.h"
 #include "Engine/Render/LightClusterGrid.h"
 #include "Engine/Render/MaterialDebugView.h"
+#include "Engine/Render/MotionVectors.h"
+#include "Engine/Utility/Math/Vector2.h"
 #include "Engine/Render/PunctualLightCulling.h"
 #include "Engine/Render/PunctualShadowAllocation.h"
 #include "Engine/Render/RaytracingScene.h"
@@ -115,6 +121,7 @@ namespace Engine {
         VegetationTreeShadow, ///< 草木の木の版の影（頂点は VegetationTreeShadowVS、PS は VegetationShadow と同じ）
         Sprite,     ///< 画面の 2D の四角を、テクスチャ（番号 0）× 四角の色で描く（入力は四角ごとの SpriteInstance。光は当てない。SpritePass）
         SpriteText, ///< 画面の字を、字のアトラス（番号 0）の SDF から、縁取りの輪つきで描く（頂点のシェーダーと入力は Sprite と同じ。SpritePass）
+        WorldText,  ///< 3D 空間の字と地の板を、場面の深度（番号 5）と比べて物の陰を捨てながら描く（頂点のシェーダーと入力は Sprite と同じ。WorldTextPS。WorldTextPass）
         // ポストエフェクト（PostEffectPass が使う）。頂点のシェーダーはどれも FullScreenVS（入力なし。SV_VertexID で全画面の三角形を作る）
         BloomPrefilter,      ///< ブルームの抽出（場面の色を 4 回読んで平均し、RGB の最大が閾値を超えた分だけを 1/2 の大きさの 0 段へ）
         BloomDownsample,     ///< ブルームの縮小（1 つ大きい段を 4 回読んで平均し、半分の大きさの段へ）
@@ -147,6 +154,18 @@ namespace Engine {
         WaterfallMs,            ///< 多重サンプルの場面の滝の幕（Waterfall と同じ式で、場面の深度を Texture2DMS のサンプル 0 から読む。WaterfallVS / WaterfallMsPS）
         SkyVolumetric,          ///< 手続きの空の体積の雲の版（SkyVS / SkyVolumetricPS。Sky の PS に体積の雲の行進を足した物。体積の雲の欄が 0 でないフレームだけ SkyPass が使い、
                                 ///< 体積の雲を使えない内蔵の GPU では借りない。9e2w の d6。Sky の PS に行進を入れると、雲なしの空まで重くなるため分けた）
+        MotionVectorCamera,     ///< カメラの動きだけの速度（場面の深度（番号 5）から位置を戻し、前の view-projection で写す。MotionVectorCameraPS。頂点のシェーダーは
+                                ///< FullScreenVS。MotionVectorPass の 1 段目。TAA の t1）
+        MotionVectorObject,     ///< 動いた剛体の速度（前と今の world で写し、場面の深度より奥の画素を捨てる。MotionVectorObjectVS / PS。入力は VertexPositionNormalTexture。
+                                ///< スキンの版は MotionVectorObjectSkinnedVS（TAA の t2-5）。MotionVectorPass の 2 段目）
+        MotionVectorVegetation,     ///< 草木の速度（見える列の 1 本を、今と前の時刻の風で写す。MotionVectorVegetationVS / PS。入力は VertexPositionNormalTexture。
+                                    ///< VegetationPass::DrawVelocity が、MotionVectorPass の 2 段目の後に描く。TAA の t2-6）
+        MotionVectorVegetationTree, ///< 草木の速度の木の版（MotionVectorVegetationTreeVS / MotionVectorVegetationPS。入力は kVegetationTreeInputLayout。TAA の t2-6）
+        MotionVectorOutline,    ///< 動いた物の輪郭線の殻の速度（Outline と同じ式で押し出し、前と今で写す。MotionVectorOutlineVS / MotionVectorObjectPS。入力は Outline と同じ。
+                                ///< スキンの版は MotionVectorOutlineSkinnedVS。MotionVectorPass の 2 段目の後。TAA の t2 の直し）
+        TaaResolve,             ///< TAA の混ぜ（今の色・前の履歴・速度・深度を読み、今の履歴の的に書く。TaaResolvePS。頂点のシェーダーは FullScreenVS。TaaPass。TAA の t2）
+        FixedOutputUpscale,     ///< 固定の出力の的（番号 5）を、整数倍の点のまま窓へ引き伸ばし、矩形の外を黒い帯にする（FixedOutputUpscalePS。頂点のシェーダーは FullScreenVS。
+                                ///< RenderSystem が後の束で描く。Game02 の D-017）
 #if ENGINE_DEBUG_TOOLS
         PathTraceResolve, ///< パストレースの蓄積の平均を、1 サンプルの Rgba16Float の的に書く（PathTraceResolvePS。頂点のシェーダーは FullScreenVS。PathTracePass。
                           ///< Debug と Development だけ（.hlsl を Release のビルドから外すので、行も Release に置かない。PT0）。表の終わりに置く（ほかの行の番号を変えない）
@@ -224,8 +243,9 @@ namespace Engine {
         ///        Debug で RenderFrame::m_isMainViewHidden が立っているフレーム（Game の窓の絵が見えない）は、メインの視点を描かない（撮る頼みのあるフレームは描く。8c-2）。
         void Draw(RenderFrame& frame);
 
-        /// @brief 出力の大きさを width × height にし（Debug の最後の的もその大きさに作り直す）、各パスに知らせる（画面の大きさに合わせる的を持つパスが作り直す。
-        ///        IRenderPass::OnResize）。
+        /// @brief 表示の大きさ（窓。Release は裏のバッファ、Debug は最後の的）を width × height にし（Debug の最後の的もその大きさに作り直す）、出力の大きさを決め直して
+        ///        各パスに知らせる（画面の大きさに合わせる的を持つパスが作り直す。IRenderPass::OnResize）。出力の大きさは、固定の出力（Game02 の D-017）の間はその大きさ、
+        ///        ほかは表示の大きさ。
         /// @param width  幅（1 以上）
         /// @param height 高さ（1 以上。どちらかが 0 以下ならアサートで止め、何もしない）
         /// @note  フレームの外で呼ぶ（的を作り直すため）。Application が、Release では窓の大きさが変わったとき（裏のバッファを作り直した後）、Debug では Game の窓の
@@ -237,6 +257,23 @@ namespace Engine {
         ///        RenderContext::m_outputWidth / m_outputHeight、OnResize は引数を読む（Debug の出力は最後の的で、裏のバッファと大きさが違うため）。
         [[nodiscard]] int GetOutputWidth() const { return m_outputWidth; }
         [[nodiscard]] int GetOutputHeight() const { return m_outputHeight; }
+
+        /// @brief 表示の大きさ（窓。Release は裏のバッファ、Debug は最後の的の大きさ。ResizeOutput で受けた大きさ。固定の出力の間だけ出力の大きさと違う。Game02 の D-017）。
+        [[nodiscard]] int GetPresentWidth() const { return m_presentWidth; }
+        [[nodiscard]] int GetPresentHeight() const { return m_presentHeight; }
+
+        /// @brief 固定の出力（Game02 の D-017。メインの視点のカメラの「固定の出力の大きさ」）が効いているか。効いている間は、パスの全部を出力の大きさ（固定の大きさ）の
+        ///        的に描き、後の束の最後に描くパスの前で窓へ引き伸ばす。Draw の頭で、そのフレームのカメラの値から決める（フレームの外）。
+        [[nodiscard]] bool IsFixedOutputActive() const { return m_isFixedOutputActive; }
+        /// @brief 固定の出力の絵を出す、窓の中の矩形（表示の画素。MakeFixedOutputRect。効いていなければ表示の全体）。マウスの位置を出力の画素に直すのに使う。
+        [[nodiscard]] FixedOutputRect GetFixedOutputRect() const;
+
+        /// @brief view の視点の、場面を描く大きさ（TaaPass より前のパスの的の大きさ。縁の取り方が Taa で描く解像度が 100% 未満の視点だけ出力より小さく、
+        ///        ほかは出力の大きさ。編集用の視点は、ResizeEditorOutput の前は 0。TAA の t3）。
+        /// @note  RenderSystem が、出力の大きさを替えたときと、Draw の頭（PrepareFrame の前。フレームの外）で、そのフレームの視点のカメラの値から決める。
+        ///        変わった視点は、IRenderPass::IsDrawnAtRenderSize が true のパスに OnResize で知らせる。記録の中は RenderContext::m_renderWidth / m_renderHeight を読む。
+        [[nodiscard]] int GetRenderWidth(RenderViewId view) const { return m_renderSizes[static_cast<std::size_t>(view)].m_width; }
+        [[nodiscard]] int GetRenderHeight(RenderViewId view) const { return m_renderSizes[static_cast<std::size_t>(view)].m_height; }
 
         /// @brief 場面の的の多重サンプル（MSAA）のサンプルの数の候補（1 は MSAA なし）。
         static constexpr std::array<std::uint32_t, 4> kMsaaSampleCounts = { 1, 2, 4, 8 };
@@ -391,14 +428,27 @@ namespace Engine {
         void SetOcclusionCullingEnabled(bool isEnabled) { m_isOcclusionCullingEnabled = isEnabled; }
         [[nodiscard]] bool IsOcclusionCullingEnabled() const { return m_isOcclusionCullingEnabled; }
 
+        /// @brief 不透明の物をメッシュシェーダーの道（DOD-2 の ⑩）で描くかの選び（settings.json の graphics.meshShaderPath。Application が起動で置き、Debug の
+        ///        プロファイラーの窓で変えられる。次のフレームから効く）。載せる物と GPU の条件は RenderItemDrawer。
+        void SetMeshShaderPathMode(MeshShaderPathMode mode) { m_meshShaderPathMode = mode; }
+        [[nodiscard]] MeshShaderPathMode GetMeshShaderPathMode() const { return m_meshShaderPathMode; }
+
         /// @brief 遮蔽のカリング（DOD-2 の ⑧'）のメインの視点の数を受け取る（OcclusionCulling が読み戻したときに呼ぶ。Finalize で平均を Info の 1 行で出す）。
         void ReportOcclusionStats(const OcclusionStats& stats);
         /// @brief 最後に受け取った遮蔽のカリングの数（数フレーム遅れ）。
         [[nodiscard]] const OcclusionStats& GetOcclusionStats() const { return m_occlusionStats; }
+        /// @brief 遮蔽のカリングのメインの視点の頂点シェーダーの道が、隠れる物が少ないので休んでいるか（OcclusionCulling が毎フレーム置く。DOD-2 の ⑬a）。
+        void ReportOcclusionResting(bool isResting) { m_isOcclusionResting = isResting; }
+        [[nodiscard]] bool IsOcclusionResting() const { return m_isOcclusionResting; }
 
         /// @brief 前の Draw の、メインの視点の視錐台のカリングの数（物の数、視錐台で見える数、影の段のどれかに入る数）。カリングを切ったフレームと、物の表を
         ///        書けなかったフレームは、どれも 0。
         [[nodiscard]] const FrustumCullingStats& GetFrustumCullingStats() const { return m_frustumCullingStats; }
+#if ENGINE_DEBUG_TOOLS
+        /// @brief メッシュシェーダーの道の塊の数え札と、カリングの視点を止める印（Debug だけ。プロファイラーの窓が数を読み、印を変える。DOD-2 の ⑫b）。
+        [[nodiscard]] MeshletCullDebug& GetMeshletCullDebug() { return m_meshletCullDebug; }
+        [[nodiscard]] const MeshletCullDebug& GetMeshletCullDebug() const { return m_meshletCullDebug; }
+#endif
 
         /// @brief メインの視点の、材質の値を色で見る表示（9e1b の ③。既定は None で光を当てる）。値を出す表示（IsMaterialValueView）の間は、メインの視点に
         ///        ポストエフェクトと遮蔽（AO）を掛けない合成を通す（露出 1、出口の曲線なしで sRGB に直すだけ）。値は Release にもあり（FrameCB に書く）、変える欄は
@@ -490,6 +540,27 @@ namespace Engine {
         /// @brief 途中の的の一覧に 1 行足す（的を持つパスが Initialize で呼ぶ。9e1 の a⑤。RenderSystem も Initialize で、自分が持つ環境の光のキューブマップと
         ///        球面調和の 2 行を、一覧の頭に足す。9e1c の c②）。一覧は Finalize（パスと環境の光を終える前）で消す。
         void RegisterDebugTarget(DebugTargetEntry entry) { m_debugTargets.push_back(std::move(entry)); }
+#endif
+
+        /// @brief view の視点に、このフレームでジッターを掛けたか（縁の取り方が Taa の視点。TAA の t2）。
+        [[nodiscard]] bool IsTaaJitterActive(RenderViewId view) const { return m_taaJitterStates[static_cast<std::size_t>(view)].m_isActive; }
+
+        /// @brief view の視点の、このフレームのジッター（画面の UV の単位。ジッターを掛けていない視点は 0。FrameCB の g_jitterUv と同じ）。
+        [[nodiscard]] Vector2 GetTaaJitterUv(RenderViewId view) const { return m_taaJitterStates[static_cast<std::size_t>(view)].m_jitterUv; }
+
+        /// @brief TAA を掛け終えた所で、b0 を、context の視点のジッターの無い FrameCB に置き直す（TaaPass が Draw の終わりに呼ぶ。TAA の t2）。context に印
+        ///        （RenderContext::m_isFrameUnjittered）を立て、同じ束の後の RestoreFrameBindings もジッターの無い方を置く。ジッターを掛けていない視点では何もしない。
+        void BindUnjitteredFrameConstants(RenderContext& context);
+
+        /// @brief view の視点のジッターの並びを頭に戻す（TaaPass が履歴を捨てたとき。次のフレームは並びの 1 番から）。
+        void ResetTaaJitterSequence(RenderViewId view) { m_taaJitterStates[static_cast<std::size_t>(view)].m_sequenceIndex = 0; }
+
+        /// @brief このフレームに前の world の列を書くよう頼む（MotionVectorPass が PrepareFrame で呼ぶ。主のスレッドで、フレームの外。TAA の t1）。頼みは次の Draw で使い切る。
+        void RequestPreviousWorldTable() { m_isPreviousWorldTableRequested = true; }
+
+        /// @brief このフレームの前の world の列を書いたか（MotionVectorPass が Draw で見る。書いていなければ、動いた物を描き直さない）。
+        [[nodiscard]] bool IsPreviousWorldTableWritten() const { return m_previousWorldTable.has_value() && m_isPreviousWorldTableFilled; }
+#if ENGINE_DEBUG_TOOLS
 
         /// @brief 途中の的の一覧（登録した順）。
         [[nodiscard]] std::span<const DebugTargetEntry> GetDebugTargets() const { return m_debugTargets; }
@@ -577,6 +648,37 @@ namespace Engine {
         /// @param lights    場面の点光源とスポット（RenderFrame::m_punctualLights。描かない視点には、空の列を渡す。LightCB は 0 個で書く）
         /// @return UploadRing から切り出せなければ false（Error は UploadRing が出す。呼ぶ側は、このフレームを描かずに終える）
         [[nodiscard]] bool WritePunctualLights(RenderViewFrame& viewFrame, std::span<const PunctualLightData> lights);
+        /// @brief 視点の FrameCB に前のフレームの view-projection を入れ（SelectPreviousViewProjection）、このフレームの行列を覚える（モーションベクトル。TAA の t1）。
+        /// @param view           視点の番号
+        /// @param outputWidth    視点の出力の幅（画素。大きさが変わったフレームは、前の行列を使わない）
+        /// @param outputHeight   視点の出力の高さ（画素）
+        /// @param frameConstants MakeFrameConstants で作った値（g_viewProjection を読み、g_previousViewProjection と g_motionVectorReprojection と、前の world の列の場所を書く）
+        void ApplyPreviousViewProjection(RenderViewId view, int outputWidth, int outputHeight, FrameCB& frameConstants);
+        /// @brief 縁の取り方が Taa の視点なら、FrameCB の g_viewProjection にジッターを入れ（GetTaaJitterPixels・MakeJitteredProjection）、再投影の行列をジッターの入った行列から
+        ///        作り直し、g_jitterUv を書く（ApplyPreviousViewProjection の後。前の行列の覚えはジッターの無い行列のまま。TAA の t2）。ほかの視点（とパストレースの視点）は
+        ///        並びを頭に戻すだけ。
+        void ApplyTaaJitter(const RenderViewFrame& viewFrame, int outputWidth, int outputHeight, FrameCB& frameConstants);
+        /// @brief view の視点の描く大きさを、出力の大きさ outputWidth × outputHeight と描く解像度 percent から決め直し、変わったら、IsDrawnAtRenderSize が
+        ///        true のパスに OnResize で知らせる（TAA の t3）。出力が 0 × 0（編集用の視点の、まだ作っていない組）なら 0 にして、知らせない。
+        /// @param isForced 大きさが同じでも知らせるか（出力の大きさが変わったとき。ResizeOutput と ResizeEditorOutput）
+        void UpdateRenderSize(RenderViewId view, int outputWidth, int outputHeight, std::uint32_t percent, bool isForced);
+        /// @brief Draw の頭で、このフレームの視点のカメラの値から、視点ごとの描く大きさを決め直す（UpdateRenderSize。フレームの外。TAA の t3）。
+        void UpdateRenderSizes(const RenderFrame& frame);
+        /// @brief Draw の頭（UpdateRenderSizes の前）で、メインの視点のカメラの固定の出力の大きさから、固定の出力の的を作るか消し、出力の大きさが変わったら各パスに
+        ///        知らせる（ApplyOutputSize。フレームの外。Game02 の D-017）。的を作れなければ Warn を 1 回出して off にする（大きさか消す色が変わったら試し直す）。
+        void UpdateFixedOutput(const RenderFrame& frame);
+        /// @brief 出力の大きさを、固定の出力の間はその大きさ、ほかは表示の大きさにし、各パスに知らせる（出力の大きさの的は OnResize、描く大きさの的は UpdateRenderSize）。
+        void ApplyOutputSize();
+        /// @brief 固定の出力の的を、窓（Debug は最後の的、Release は裏のバッファ）へ引き伸ばす（後の束の、メインの視点のパスの後、編集用の視点と最後に描くパスの前。
+        ///        区切り FixedOutputUpscale）。描く先は窓のまま残る。
+        void RecordFixedOutputUpscale(RenderContext& context, std::vector<FrameTimingSample>& cpuSamples);
+        /// @brief 固定の出力を窓へ引き伸ばした後に、IsDrawnOverFixedOutput が true のパスの DrawOverFixedOutput を呼ぶ（窓の解像度で描く UI。L-2b）。
+        void RecordOverFixedOutput(RenderContext& context, std::vector<FrameTimingSample>& cpuSamples);
+        /// @brief 頼まれたフレームなら、前の world の列（PreviousWorldEntry の並び。物の表と同じ番号）をアップロードのリングから切り出す（FrameCB を書く前。中身は
+        ///        物の表の番号を振った後に FillPreviousWorldTable が書く）。切り出せなければ、このフレームは列なし（Error は UploadRing が出す）。
+        void AllocatePreviousWorldTable(const RenderQueue& queue);
+        /// @brief 切り出した前の world の列に、要求ごとの前の world（前が無い要求と草木は今の world）を書く（TryWriteObjectTable の後。DOD-1 の ③ と同じ番号）。
+        void FillPreviousWorldTable(const RenderQueue& queue);
 
         /// @brief Engine のパスの計算シェーダー（LoadEngineComputeShader）の 1 項目（9e4）。
         struct EngineComputeShaderEntry {
@@ -668,12 +770,41 @@ namespace Engine {
         std::filesystem::path m_shaderDirectory; ///< 標準のシェーダー（.cso）のフォルダ
         int m_outputWidth = 0;                   ///< 出力の幅（GetOutputWidth。Initialize で裏のバッファの大きさにし、ResizeOutput で替える）
         int m_outputHeight = 0;                  ///< 出力の高さ（同じ）
+        int m_presentWidth = 0;                  ///< 表示の幅（GetPresentWidth。Initialize で裏のバッファの大きさにし、ResizeOutput で替える。Game02 の D-017）
+        int m_presentHeight = 0;                 ///< 表示の高さ（同じ）
+        RenderTarget m_fixedOutputTarget;        ///< 固定の出力の的（色 Rgba8Unorm と深度 Depth24Stencil8。最後の的と同じ形式。UpdateFixedOutput が作って消す。Game02 の D-017）
+        std::array<float, 4> m_fixedOutputClearColor{}; ///< 固定の出力の的を作った消す色（メインの視点の消す色。違えば作り直す）
+        bool m_isFixedOutputActive = false;             ///< 固定の出力が効いているか（IsFixedOutputActive）
+        int m_fixedOutputFailedWidth = 0;               ///< 作れなかった固定の出力の幅（同じ大きさで毎フレーム試さない。Warn も 1 回）
+        int m_fixedOutputFailedHeight = 0;       ///< 作れなかった固定の出力の高さ
+        ConstantBuffer<MaterialCB> m_fixedOutputConstants;  ///< 引き伸ばしの b2（g_custom に矩形と大きさと倍率。描くたびにリングに書く）
+        /// @brief 視点 1 つ分の、場面を描く大きさ（GetRenderWidth。TAA の t3）。
+        struct RenderSize {
+            int m_width = 0;
+            int m_height = 0;
+            std::uint32_t m_percent = 100; ///< 決めたときの描く解像度（Draw の頭で、カメラの値と比べる）
+        };
+        std::array<RenderSize, static_cast<std::size_t>(RenderViewId::Count)> m_renderSizes; ///< 視点ごとの描く大きさ（UpdateRenderSize）
         std::vector<std::unique_ptr<IRenderPass>> m_passes;
         RootSignature m_rootSignature;                                                                                   ///< Engine で 1 本（PSO より長く生きる。Finalize の順）
         ComputeRootSignature m_computeRootSignature;                                                                     ///< 標準の計算のルートシグネチャ（Engine で 1 本。計算の PSO より長く生きる。9e4）
         PipelineStateCache m_pipelineStates;                                                                             ///< 鍵ごとの PSO（パスが借りる）
         std::array<std::shared_ptr<Shader>, static_cast<std::size_t>(StandardShader::Count)> m_standardShaders;          ///< 標準のシェーダー（パスと Material が共有する）
         Texture m_whiteTexture;                                                                                          ///< パスが借りる 1×1 の白（テクスチャの無い Material の番号 0〜3 と 9〜11。Draw の頭でテクスチャの番号を全部これにする。1 段だけの、変更しない資源。Finalize で遅延解放の列へ）
+        /// 視点ごとの、前のフレームの view-projection の覚え（FrameCB の g_previousViewProjection。モーションベクトル。TAA の t1）
+        std::array<MotionVectorViewHistory, static_cast<std::size_t>(RenderViewId::Count)> m_motionVectorHistories;
+        /// @brief 視点 1 つ分の TAA のジッターの状態（TAA の t2）。
+        struct TaaJitterState {
+            std::uint32_t m_sequenceIndex = 0; ///< 次のフレームに使う並びの番号（Taa で描いたフレームで進め、Taa でないフレームと ResetTaaJitterSequence で 0 に戻す）
+            Vector2 m_jitterUv;                ///< このフレームのジッター（UV。FrameCB の g_jitterUv）
+            bool m_isActive = false;           ///< このフレームにジッターを掛けたか（ジッターの無い FrameCB も書いた）
+        };
+        std::array<TaaJitterState, static_cast<std::size_t>(RenderViewId::Count)> m_taaJitterStates; ///< 視点ごとのジッター（TAA の t2）
+        /// 視点ごとの、ジッターの無い FrameCB（TAA の t2。ジッターを掛けた視点だけ、Draw の頭でリングに書く。TAA の後のパスが置く。BindUnjitteredFrameConstants）
+        std::array<ConstantBuffer<FrameCB>, static_cast<std::size_t>(RenderViewId::Count)> m_unjitteredFrameConstants;
+        bool m_isPreviousWorldTableRequested = false;           ///< 次の Draw で前の world の列を書くか（RequestPreviousWorldTable。Draw が下ろす）
+        std::optional<UploadAllocation> m_previousWorldTable;   ///< このフレームの前の world の列（頼まれて切り出せたフレームだけ）
+        bool m_isPreviousWorldTableFilled = false;              ///< 前の world の列に中身を書いたか（物の表を書けなかったフレームは false）
         std::array<ConstantBuffer<FrameCB>, static_cast<std::size_t>(RenderViewId::Count)> m_frameConstants;             ///< b0（視点ごとの、フレームの値。Draw の頭でリングに書き、束の頭と、編集用の視点の頭で置く。8c-2 から視点ごと）
         std::array<ConstantBuffer<LightCB>, static_cast<std::size_t>(RenderViewId::Count)> m_lightConstants;             ///< b8（視点ごとの、点光源とスポット。FrameCB と一緒に書き、束の頭と、編集用の視点の頭で置く。ほかのパスは b8 を使わない。9e5a から視点ごと）
         std::array<VisiblePunctualLights, static_cast<std::size_t>(RenderViewId::Count)> m_visibleLights;                ///< 視点ごとの、見えている点光源とスポット（Draw の頭で絞る。列は、フレームをまたいで使い回す。9e5a）
@@ -717,17 +848,20 @@ namespace Engine {
         AtmosphereTables m_atmosphereTables;                                                                    ///< 大気の表（9e2w の a③。空が on になるまで何も作らない。前の束で環境の光より先に作り直す）
         EnvironmentLighting m_environmentLighting;                                                              ///< 空から作る環境の光（9e1c。前の束の頭で作り直し、束の頭で番号 12・13 を置く。Debug の途中の的の窓の 2 行が、一度作った後だけ読む）
 #if ENGINE_DEBUG_TOOLS
+        MeshletCullDebug m_meshletCullDebug; ///< メッシュシェーダーの道の塊の数え札と止めた視点（GetMeshletCullDebug。DOD-2 の ⑫b）
         float m_frameEnvironmentIntensity = 0.0f; ///< このフレームの環境の光の強さ（GetFrameEnvironmentIntensity。Debug だけ）
 #endif
-        bool m_isFrameEnvironmentLightingActive = false;                                                        ///< このフレームに環境の光を使うか（作ってあり、場面の空と環境の光が on。FrameCB の強さと番号 12・13）
-        std::array<RenderViewFrame, static_cast<std::size_t>(RenderViewId::Count)> m_viewFrames;                ///< 視点ごとの、このフレームの値（Draw が頭で作り、束の RenderContext が借りる。編集用の視点は、描くフレームだけ作る。8c-2）
-        OcclusionStats m_occlusionStats;                                                                        ///< 最後の遮蔽のカリングの数（ReportOcclusionStats）
-        std::array<std::uint64_t, 4> m_occlusionStatsSums{};                                                    ///< 走らせた間の数の合計（Finalize の平均）
-        std::uint64_t m_occlusionStatsReports = 0;                                                              ///< 受け取った回数
-        bool m_isOcclusionCullingEnabled = true;                                                                ///< 遮蔽のカリングをするか（SetOcclusionCullingEnabled。DOD-2 の ⑦）
-        bool m_isFrustumCullingEnabled = true;                                                                  ///< 視錐台のカリングをするか（SetFrustumCullingEnabled。DOD-2a の ①）
-        std::vector<BoundingSphere> m_objectSpheres;                                                            ///< このフレームの、物の表の番号ごとのワールドの囲む球（毎フレーム作り直す。入れ物は使い回す）
-        std::array<std::vector<std::uint8_t>, static_cast<std::size_t>(RenderViewId::Count)> m_visibleObjects;  ///< 視点ごとの見える印（RenderViewFrame::m_visibleObjects が借りる）
+        bool m_isFrameEnvironmentLightingActive = false;                                                       ///< このフレームに環境の光を使うか（作ってあり、場面の空と環境の光が on。FrameCB の強さと番号 12・13）
+        std::array<RenderViewFrame, static_cast<std::size_t>(RenderViewId::Count)> m_viewFrames;               ///< 視点ごとの、このフレームの値（Draw が頭で作り、束の RenderContext が借りる。編集用の視点は、描くフレームだけ作る。8c-2）
+        bool m_isOcclusionResting = false;                                                                     ///< 遮蔽の頂点シェーダーの道の休み（ReportOcclusionResting。DOD-2 の ⑬a）
+        OcclusionStats m_occlusionStats;                                                                       ///< 最後の遮蔽のカリングの数（ReportOcclusionStats）
+        std::array<std::uint64_t, 4> m_occlusionStatsSums{};                                                   ///< 走らせた間の数の合計（Finalize の平均）
+        std::uint64_t m_occlusionStatsReports = 0;                                                             ///< 受け取った回数
+        bool m_isOcclusionCullingEnabled = true;                                                               ///< 遮蔽のカリングをするか（SetOcclusionCullingEnabled。DOD-2 の ⑦）
+        MeshShaderPathMode m_meshShaderPathMode = MeshShaderPathMode::Auto;                                    ///< メッシュシェーダーの道の選び（SetMeshShaderPathMode。DOD-2 の ⑩）
+        bool m_isFrustumCullingEnabled = true;                                                                 ///< 視錐台のカリングをするか（SetFrustumCullingEnabled。DOD-2a の ①）
+        std::vector<BoundingSphere> m_objectSpheres;                                                           ///< このフレームの、物の表の番号ごとのワールドの囲む球（毎フレーム作り直す。入れ物は使い回す）
+        std::array<std::vector<std::uint8_t>, static_cast<std::size_t>(RenderViewId::Count)> m_visibleObjects; ///< 視点ごとの見える印（RenderViewFrame::m_visibleObjects が借りる）
         /// 視点と影の段ごとの、段の箱に入る物の印（RenderViewFrame::m_shadowCasterObjects が借りる）
         std::array<std::array<std::vector<std::uint8_t>, ShadowCascades::kMaxCount>, static_cast<std::size_t>(RenderViewId::Count)> m_shadowCasterObjects;
         /// 視点と点の光の影の枠ごとの、枠の視錐台に入る物の印（RenderViewFrame::m_punctualShadowCasterObjects が借りる。9e5b）

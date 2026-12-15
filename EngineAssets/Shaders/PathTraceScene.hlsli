@@ -3,7 +3,8 @@
 // - 幾何の表（RaytracingGeometryEntry の 32 バイト）は ShaderConstants.h の struct と Shadow.hlsli と同じ並び。材質の表（PathTraceMaterial の 128 バイト）は
 //   PathTraceConstants.h と同じ並び。どちらかを変えたら、同じコミットでここも直す。
 // - 表面の値の式は、PbrPixel.hlsli の MakeMaterialPbrSurfacePS（Pbr）と LitPixel・ToonPixel の基本色と同じ。式だけの部分は PbrSurfaceMath.hlsli と
-//   SurfaceWetness.hlsli を共有する。違いは、テクスチャを SampleLevel のミップ 0 で読むこと（画面の導関数が無い。ジッターで画素の中の平均になる）と、
+//   SurfaceWetness.hlsli を共有する。違いは、テクスチャを SampleLevel で読むこと（画面の導関数が無い。カメラのレイの当たりはミップ 0 で、ジッターで画素の中の
+//   平均になる。照り返しのレイの当たりは、レイの円錐の幅から出したミップ。PT6 の 6d）と、
 //   法線マップの接ベクトルを、画面の導関数でなく三角形の辺と UV の差で作ること。
 // - PT1 の範囲: 不透明の列の物だけ（透明は PT7）。スキンの物の法線と UV は、元の Mesh の頂点を読む（動いた後の法線は PT7）。
 // - 光（太陽・点・スポット）と影のレイは PathTraceLighting.hlsli（PT2）。
@@ -124,22 +125,49 @@ PathTraceMaterial LoadPathTraceMaterial(uint index)
     return material;
 }
 
-// テクスチャを番号で引いて、ミップ 0 で読む（番号は当たった物ごとに違うので NonUniformResourceIndex で包む）
-float4 SamplePathTraceTexture(uint textureIndex, float2 uv)
+// 照り返しのレイの当たりのミップ（PT6 の 6d。計画の問 T39 の A）。撮影の差分で 0 にすると、いつもミップ 0（比べ用。帯のつまみにはしない）
+#ifndef PATH_TRACE_TEXTURE_MIP
+#define PATH_TRACE_TEXTURE_MIP 1
+#endif
+// かすめる当たりで幅 ÷ |cos| が大きくなりすぎないよう、|cos| の下限（ミップは最大 log2(1 / 0.05) ≒ 4.3 段だけ上がる。推測の値）
+static const float PATH_TRACE_TEXTURE_MIN_COSINE = 0.05f;
+
+// 今作っている表面のテクスチャの読み方（TracePathTraceRayCone が MakePathTraceSurface の前に入れ、後で 0 に戻す。0 ならミップ 0。PT6 の 6d）
+static float s_ptTextureFootprint = 0.0f; // 当たりでのレイの円錐の幅 ÷ |cos|（ワールドの長さ）
+static float s_ptUvPerWorld = 0.0f;       // 当たった三角形の √(UV の面積 ÷ ワールドの面積)（ワールドの長さ 1 あたりの UV）
+
+// テクスチャを番号で引いて読む（番号は当たった物ごとに違うので NonUniformResourceIndex で包む）。uvPerWorld はワールドの長さ 1 あたりの UV で、
+// 円錐の幅があれば log2(幅 × UV の長さ × 絵の一辺) のミップで読む（無ければミップ 0）
+float4 SamplePathTraceTextureScaled(uint textureIndex, float2 uv, float uvPerWorld)
 {
     const Texture2D source = ResourceDescriptorHeap[NonUniformResourceIndex(textureIndex)];
-    return source.SampleLevel(g_LinearWrapSampler, uv, 0.0f); // s0（PathTracePass の計算のルートシグネチャの static sampler。Common.hlsli と同じ番号）
+    float lod = 0.0f;
+    if (s_ptTextureFootprint > 0.0f && uvPerWorld > 0.0f)
+    {
+        uint width;
+        uint height;
+        uint levelCount;
+        source.GetDimensions(0u, width, height, levelCount);
+        lod = max(log2(s_ptTextureFootprint * uvPerWorld * float(max(width, height))), 0.0f);
+    }
+    return source.SampleLevel(g_LinearWrapSampler, uv, lod); // s0（PathTracePass の計算のルートシグネチャの static sampler。Common.hlsli と同じ番号）
 }
 
-// 絵を三平面で読む（PbrPixel.hlsli の SampleTriplanarPS のミップ 0 の形）
+// 三角形の UV で読む（ミップは今の三角形の UV の大きさで出す）
+float4 SamplePathTraceTexture(uint textureIndex, float2 uv)
+{
+    return SamplePathTraceTextureScaled(textureIndex, uv, s_ptUvPerWorld);
+}
+
+// 絵を三平面で読む（PbrPixel.hlsli の SampleTriplanarPS の SampleLevel の形。UV は位置 × scale なので、ワールドの長さ 1 あたりの UV は scale）
 float4 SamplePathTraceTriplanar(uint textureIndex, float3 position, float3 weights, float scale)
 {
     float2 uvX;
     float2 uvY;
     float2 uvZ;
     MakeTriplanarUvsPS(position, scale, uvX, uvY, uvZ);
-    return SamplePathTraceTexture(textureIndex, uvX) * weights.x + SamplePathTraceTexture(textureIndex, uvY) * weights.y +
-        SamplePathTraceTexture(textureIndex, uvZ) * weights.z;
+    return SamplePathTraceTextureScaled(textureIndex, uvX, scale) * weights.x + SamplePathTraceTextureScaled(textureIndex, uvY, scale) * weights.y +
+        SamplePathTraceTextureScaled(textureIndex, uvZ, scale) * weights.z;
 }
 
 // 幾何の表の 1 つ（entry: x 種類、y 基本色のテクスチャの番号、z 頂点の生の SRV の番号、w インデックスの生の SRV の番号。values: x 最初のインデックス、
@@ -283,15 +311,27 @@ float3 ApplyPathTraceTriplanarNormalMap(PathTraceMaterial material, PathTraceTri
     float2 hitY;
     float2 hitZ;
     MakeTriplanarUvsPS(position, scale, hitX, hitY, hitZ);
-    float3 tangentX = SamplePathTraceTexture(material.normalTexture, hitX).xyz * 2.0f - 1.0f;
-    float3 tangentY = SamplePathTraceTexture(material.normalTexture, hitY).xyz * 2.0f - 1.0f;
-    float3 tangentZ = SamplePathTraceTexture(material.normalTexture, hitZ).xyz * 2.0f - 1.0f;
+    float3 tangentX = SamplePathTraceTextureScaled(material.normalTexture, hitX, scale).xyz * 2.0f - 1.0f;
+    float3 tangentY = SamplePathTraceTextureScaled(material.normalTexture, hitY, scale).xyz * 2.0f - 1.0f;
+    float3 tangentZ = SamplePathTraceTextureScaled(material.normalTexture, hitZ, scale).xyz * 2.0f - 1.0f;
     tangentX.xy *= material.normalScale;
     tangentY.xy *= material.normalScale;
     tangentZ.xy *= material.normalScale;
     return normalize(ApplyTangentFrame(normal, edge1, edge2, uvX[1] - uvX[0], uvX[2] - uvX[0], tangentX) * weights.x +
                      ApplyTangentFrame(normal, edge1, edge2, uvY[1] - uvY[0], uvY[2] - uvY[0], tangentY) * weights.y +
                      ApplyTangentFrame(normal, edge1, edge2, uvZ[1] - uvZ[0], uvZ[2] - uvZ[0], tangentZ) * weights.z);
+}
+
+// 材質の発光（線形）。Pbr は 発光の色 × 強さ × 発光の絵、Lit・Toon・Game・地形は 基本色 × 基本色の絵 × 強さ（× 絵のアルファ。Emission.hlsli）。
+// baseColorTexel は texCoord で読んだ基本色の絵（Pbr では読まない）。MakePathTraceSurface と、発光面の次イベント推定（TracePathTraceEmissionRay。PT5）が使う
+float3 ComputePathTraceEmission(PathTraceMaterial material, float4 baseColorTexel, float2 texCoord)
+{
+    if (material.kind == PATH_TRACE_MATERIAL_KIND_PBR)
+    {
+        return material.emissive * SamplePathTraceTexture(material.emissiveTexture, texCoord).rgb;
+    }
+    const float mask = (material.flags & PATH_TRACE_MATERIAL_FLAG_EMISSION_ALPHA_MASK) != 0u ? baseColorTexel.a : 1.0f;
+    return material.baseColor.rgb * baseColorTexel.rgb * (material.emissive.x * mask);
 }
 
 // 当たった点の表面の値（Pbr は PbrPixel.hlsli の MakeMaterialPbrSurfacePS と ApplyMossAndWetnessPS、Lit と Toon は基本色と Emission.hlsli の発光）。
@@ -312,8 +352,7 @@ PathTraceSurface MakePathTraceSurface(PathTraceMaterial material, PathTraceTrian
         surface.geometricNormal = frontNormal;
         surface.metallic = 0.0f;
         surface.roughness = 0.0f;
-        const float mask = (material.flags & PATH_TRACE_MATERIAL_FLAG_EMISSION_ALPHA_MASK) != 0u ? texColor.a : 1.0f;
-        surface.emissive = material.baseColor.rgb * texColor.rgb * (material.emissive.x * mask);
+        surface.emissive = ComputePathTraceEmission(material, texColor, hit.texCoord);
         // 物の濡れ（Lit の暗さと彩度。ラスターの LitPixel.hlsli と同じ割合。Toon の弱めの暗さは区別しない。濡れの仕組みの wt5）
         const float4 wet = LoadPathTraceWetness(hit.entryIndex);
         if (wet.x > 0.0f && !surface.isUnlit)
@@ -351,7 +390,7 @@ PathTraceSurface MakePathTraceSurface(PathTraceMaterial material, PathTraceTrian
                                                  : SamplePathTraceTexture(material.metallicRoughnessTexture, hit.texCoord);
     surface.metallic = saturate(material.metallic * metallicRoughness.b);
     surface.roughness = material.roughness * metallicRoughness.g;
-    surface.emissive = material.emissive * SamplePathTraceTexture(material.emissiveTexture, hit.texCoord).rgb;
+    surface.emissive = ComputePathTraceEmission(material, baseColor, hit.texCoord);
     // 苔と濡れ（PbrPixel.hlsli の ApplyMossAndWetnessPS と同じ式）
     if ((material.flags & PATH_TRACE_MATERIAL_FLAG_MOSS) != 0u)
     {
@@ -396,10 +435,13 @@ struct PathTraceHit
     float3 position;
     float3 faceNormal; // 三角形の面の法線（ワールド。長さ 1。向きは巻きと行列で変わるので、表裏には使わない。影のレイの始点を離す軸。PT2）
     PathTraceSurface surface;
+    uint entryIndex;     // 幾何の表の番号（発光面の MIS で、発光の三角形の表の行を引く。PT5）
+    uint primitiveIndex; // サブメッシュの中の三角形の番号（同じ）
 };
 
-// レイを場面に飛ばし、いちばん近い当たりの表面の値を作る（切り抜きは候補の loop で決める。材質の無い当たりは外れにする）
-PathTraceHit TracePathTraceRay(float3 origin, float3 direction)
+// レイを場面に飛ばし、いちばん近い当たりの表面の値を作る（切り抜きは候補の loop で決める。材質の無い当たりは外れにする）。
+// coneWidth と coneAngle はレイの円錐の出どころでの幅と広がりの角（どちらも 0 なら、テクスチャはミップ 0。PT6 の 6d）
+PathTraceHit TracePathTraceRayCone(float3 origin, float3 direction, float coneWidth, float coneAngle)
 {
     const RaytracingAccelerationStructure scene = ResourceDescriptorHeap[g_ptSceneIndex];
     RayDesc ray;
@@ -424,6 +466,8 @@ PathTraceHit TracePathTraceRay(float3 origin, float3 direction)
     result.position = 0.0f;
     result.faceNormal = float3(0.0f, 1.0f, 0.0f);
     result.surface = (PathTraceSurface)0;
+    result.entryIndex = 0u;
+    result.primitiveIndex = 0u;
     if (query.CommittedStatus() != COMMITTED_TRIANGLE_HIT)
     {
         return result;
@@ -440,7 +484,100 @@ PathTraceHit TracePathTraceRay(float3 origin, float3 direction)
     const float3 faceCross = cross(hit.positions[1] - hit.positions[0], hit.positions[2] - hit.positions[0]);
     const float faceLengthSq = dot(faceCross, faceCross);
     result.faceNormal = faceLengthSq > 0.0f ? faceCross * rsqrt(faceLengthSq) : hit.normal;
+#if PATH_TRACE_TEXTURE_MIP
+    // テクスチャのミップ（PT6 の 6d。計画の問 T39 の A）: 当たりでの円錐の幅 ÷ |cos| と、三角形の UV とワールドの面積の比から出す
+    if (coneWidth > 0.0f || coneAngle > 0.0f)
+    {
+        const float cosine = abs(dot(direction, result.faceNormal));
+        s_ptTextureFootprint = (coneWidth + coneAngle * query.CommittedRayT()) / max(cosine, PATH_TRACE_TEXTURE_MIN_COSINE);
+        const float2 uvEdge1 = hit.texCoords[1] - hit.texCoords[0];
+        const float2 uvEdge2 = hit.texCoords[2] - hit.texCoords[0];
+        const float uvArea = abs(uvEdge1.x * uvEdge2.y - uvEdge1.y * uvEdge2.x);
+        const float worldArea = sqrt(faceLengthSq);
+        s_ptUvPerWorld = worldArea > 0.0f ? sqrt(uvArea / worldArea) : 0.0f;
+    }
+#endif
     result.surface = MakePathTraceSurface(LoadPathTraceMaterial(hit.materialIndex), hit, result.position, query.CommittedTriangleFrontFace());
+    s_ptTextureFootprint = 0.0f;
+    s_ptUvPerWorld = 0.0f;
+    result.entryIndex = hit.entryIndex;
+    result.primitiveIndex = query.CommittedPrimitiveIndex();
+    return result;
+}
+
+// レイを場面に飛ばし、いちばん近い当たりの表面の値を作る（テクスチャはミップ 0。カメラのレイ、絵でない出す物、影の外の読み）
+PathTraceHit TracePathTraceRay(float3 origin, float3 direction)
+{
+    return TracePathTraceRayCone(origin, direction, 0.0f, 0.0f);
+}
+
+// 発光面の次イベント推定のレイの当たり（PT5）。光の点へ、カメラと照り返しのレイと同じ当たり方（マスク、切り抜き、片面の裏を通す）でレイを飛ばした結果
+struct PathTraceEmissionHit
+{
+    bool isHit;
+    float distance;  // 当たりまでの長さ（レイの向きは長さ 1）
+    uint entryIndex;     // 当たった幾何の表の番号（InstanceID + GeometryIndex）
+    uint primitiveIndex; // 当たった三角形の、その幾何の中の番号
+    float3 emissive; // 当たった面の発光（線形。光を当てない材質は 0）
+};
+
+// origin から direction へ maxDistance までレイを飛ばし、いちばん近い当たりの面の発光を返す（TracePathTraceRay と同じ候補の loop。表面の値は発光だけ作る。PT5）。
+// 光の点の放射輝度を「その向きのレイが当たった面の発光」で読むので、BSDF のレイが同じ面に当たったときと同じ値になる（MIS の 2 つの数え方がそろう）
+PathTraceEmissionHit TracePathTraceEmissionRay(float3 origin, float3 direction, float maxDistance)
+{
+    const RaytracingAccelerationStructure scene = ResourceDescriptorHeap[g_ptSceneIndex];
+    RayDesc ray;
+    ray.Origin = origin;
+    ray.TMin = 0.0f;
+    ray.Direction = direction;
+    ray.TMax = maxDistance;
+    RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> query;
+    query.TraceRayInline(scene, RAY_FLAG_FORCE_NON_OPAQUE, PATH_TRACE_INSTANCE_MASK, ray);
+    while (query.Proceed())
+    {
+        if (query.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE &&
+            IsPathTraceCandidateFaceVisible(query.CandidateInstanceID() + query.CandidateGeometryIndex(), query.CandidateTriangleFrontFace()) &&
+            IsPathTraceCandidateHit(query.CandidateInstanceID() + query.CandidateGeometryIndex(), query.CandidatePrimitiveIndex(), query.CandidateTriangleBarycentrics()))
+        {
+            query.CommitNonOpaqueTriangleHit();
+        }
+    }
+    PathTraceEmissionHit result;
+    result.isHit = false;
+    result.distance = 0.0f;
+    result.entryIndex = 0u;
+    result.primitiveIndex = 0u;
+    result.emissive = 0.0f;
+    if (query.CommittedStatus() != COMMITTED_TRIANGLE_HIT)
+    {
+        return result;
+    }
+    uint4 entry;
+    uint4 values;
+    const uint entryIndex = query.CommittedInstanceID() + query.CommittedGeometryIndex();
+    LoadPathTraceGeometryEntry(entryIndex, entry, values);
+    if (values.w >= g_ptMaterialCount)
+    {
+        return result; // 材質の無い当たりは外れ（TracePathTraceRay と同じ）
+    }
+    result.isHit = true;
+    result.distance = query.CommittedRayT();
+    result.entryIndex = entryIndex;
+    result.primitiveIndex = query.CommittedPrimitiveIndex();
+    const PathTraceMaterial material = LoadPathTraceMaterial(values.w);
+    if ((material.flags & PATH_TRACE_MATERIAL_FLAG_UNLIT) != 0u)
+    {
+        return result;
+    }
+    // UV（重心で補間。LoadPathTraceTriangle と同じ）
+    const ByteAddressBuffer vertices = ResourceDescriptorHeap[NonUniformResourceIndex(entry.z)];
+    const uint3 triangleIndices = LoadPathTraceTriangleIndices(entry, values, query.CommittedPrimitiveIndex());
+    const float3 weights = MakePathTraceBarycentricWeights(query.CommittedTriangleBarycentrics());
+    const float2 texCoord = asfloat(vertices.Load2(triangleIndices.x * PATH_TRACE_VERTEX_SIZE + PATH_TRACE_VERTEX_TEXCOORD_OFFSET)) * weights.x +
+        asfloat(vertices.Load2(triangleIndices.y * PATH_TRACE_VERTEX_SIZE + PATH_TRACE_VERTEX_TEXCOORD_OFFSET)) * weights.y +
+        asfloat(vertices.Load2(triangleIndices.z * PATH_TRACE_VERTEX_SIZE + PATH_TRACE_VERTEX_TEXCOORD_OFFSET)) * weights.z;
+    const float4 baseColorTexel = material.kind == PATH_TRACE_MATERIAL_KIND_PBR ? float4(0.0f, 0.0f, 0.0f, 0.0f) : SamplePathTraceTexture(material.baseColorTexture, texCoord);
+    result.emissive = ComputePathTraceEmission(material, baseColorTexel, texCoord);
     return result;
 }
 

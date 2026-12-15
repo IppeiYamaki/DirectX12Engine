@@ -1,6 +1,7 @@
+#include <cstdint>
+#include <exception>
 #include <filesystem>
 #include <format>
-#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -10,6 +11,7 @@
 
 #include "Engine/Core/Application.h"
 #include "Engine/Core/GameEntry.h"
+#include "Engine/Core/GameModule.h"
 #include "Engine/Platform/UserDataFolder.h"
 #include "Engine/Utility/CommandLineOption.h"
 #include "Engine/Utility/DebugLanguage.h"
@@ -93,6 +95,32 @@ namespace {
         return value.has_value() && *value == L"1";
     }
 
+    /// @brief 保存したら裏で Game をビルドする形を切る環境変数（エンジン化の E4 ③）。LT12 の確かめ（起動の確かめ、測り）が、ビルドの鍵の外で MSBuild を走らせないために 0 を渡す。
+    constexpr wchar_t kScriptAutoBuildVariable[] = L"FW12_SCRIPT_AUTO_BUILD";
+
+    /// @brief 保存したら裏で Game をビルドしてよいか（環境変数 FW12_SCRIPT_AUTO_BUILD が 0 のときだけ切る。無いときと、ほかの値のときは settings.json に従う）。
+    bool IsScriptAutoBuildAllowed() {
+        const std::optional<std::wstring> value = TryGetEnvironmentVariable(kScriptAutoBuildVariable);
+        return !(value.has_value() && *value == L"0");
+    }
+
+    /// @brief 確かめ用: 停止の間、このフレームの数ごとにスクリプトを読み直す（LT12 の確かめが、キーを押さずに差し替えを回す。エンジン化の E4 ②）
+    constexpr wchar_t kScriptReloadFramesVariable[] = L"FW12_SCRIPT_RELOAD_FRAMES";
+
+    std::uint32_t ReadScriptReloadFrames() {
+        const std::optional<std::wstring> value = TryGetEnvironmentVariable(kScriptReloadFramesVariable);
+        if (!value.has_value()) {
+            return 0;
+        }
+        try {
+            const unsigned long frames = std::stoul(*value);
+            return frames <= 100000UL ? static_cast<std::uint32_t>(frames) : 0u;
+        }
+        catch (const std::exception&) {
+            return 0;
+        }
+    }
+
     /// @brief GPU ベースの検証を入れるか（環境変数 FW12_GPU_BASED_VALIDATION が 1 か）。
     bool IsGpuBasedValidationRequested() {
         const std::optional<std::wstring> value = TryGetEnvironmentVariable(kGpuBasedValidationVariable);
@@ -128,33 +156,14 @@ namespace {
         return executableDirectory / "UserData";
     }
 
-    /// @brief Game を作る関数と消す関数（エンジン化の E4 ①。Engine/Core/GameEntry.h）。
-    struct GameEntryFunctions final {
-        Engine::CreateGameFunction m_create = nullptr;
-        Engine::DestroyGameFunction m_destroy = nullptr;
-    };
-
-    /// @brief Game の入口を引く。エディターの構成は、実行ファイルの隣の Game.dll を読んで引き、Release は静的にリンクした関数を使う。
-    /// @return 引けなければ std::nullopt（Error のログを出す）
-    std::optional<GameEntryFunctions> FindGameEntry([[maybe_unused]] const std::filesystem::path& executableDirectory) {
+    /// @brief Game のモジュールを用意する（エンジン化の E4 ②。Engine/Core/GameModule.h）。エディターの構成は、実行ファイルの隣の Game.dll を写して読み
+    ///        （スクリプトを読み直せる）、Release は静的にリンクした入口を使う。
+    /// @return 用意できなければ std::nullopt（Error のログを出す）
+    std::optional<Engine::GameModule> FindGameEntry([[maybe_unused]] const std::filesystem::path& executableDirectory) {
 #if ENGINE_SPLIT_MODULES
-        // Game.dll は終わるまで外さない（Engine が持つ Game の関数（メニューの項目など）を、Application の後始末が使うため。ADR-0009）
-        const std::filesystem::path path = executableDirectory / L"Game.dll";
-        const HMODULE module = ::LoadLibraryW(path.c_str());
-        if (module == nullptr) {
-            ENGINE_LOG_ERROR(std::format("Could not load {} (error {}).", Engine::PathToUtf8(path), ::GetLastError()));
-            return std::nullopt;
-        }
-        GameEntryFunctions functions;
-        functions.m_create = reinterpret_cast<Engine::CreateGameFunction>(::GetProcAddress(module, Engine::kCreateGameFunctionName));
-        functions.m_destroy = reinterpret_cast<Engine::DestroyGameFunction>(::GetProcAddress(module, Engine::kDestroyGameFunctionName));
-        if (functions.m_create == nullptr || functions.m_destroy == nullptr) {
-            ENGINE_LOG_ERROR(std::format("{} does not export {} and {}.", Engine::PathToUtf8(path), Engine::kCreateGameFunctionName, Engine::kDestroyGameFunctionName));
-            return std::nullopt;
-        }
-        return functions;
+        return Engine::GameModule::CreateFromLibrary(executableDirectory / L"Game.dll");
 #else
-        return GameEntryFunctions{ &FW12_CreateGame, &FW12_DestroyGame };
+        return Engine::GameModule::CreateLinked(&FW12_CreateGame, &FW12_DestroyGame);
 #endif
     }
 } // namespace
@@ -228,8 +237,20 @@ int WINAPI wWinMain(_In_ HINSTANCE instance, [[maybe_unused]] _In_opt_ HINSTANCE
     if (const std::optional<std::wstring> sceneName = Engine::TryFindCommandLineOption(GetCommandLineArguments(), L"scene", &commandLineError)) {
         settings.m_startupSceneName = Engine::WideToUtf8(*sceneName);
     }
+    // 起動のときの Scene の見せ方（起動の引数 --scene-variant=<名前>。描画の基準の RenderBaselineTestScene の視点など。名前を引くのは Game の Scene。
+    // 回帰テストでは、組のファイルの variant が先に効く）。誤りは --scene の誤りの後ろにつなぐ
+    std::string variantError;
+    if (const std::optional<std::wstring> variantName = Engine::TryFindCommandLineOption(GetCommandLineArguments(), L"scene-variant", &variantError)) {
+        settings.m_startupSceneVariant = Engine::WideToUtf8(*variantName);
+    }
+    if (!variantError.empty()) {
+        commandLineError += commandLineError.empty() ? variantError : " " + variantError;
+    }
     // 起動のときの再生と停止（8c-2b）。停止の間は、Scene と Component を進めず、音を止める（「デバッグ」の画面の一番上の帯の再生で動かす）
     settings.m_shouldStartPlaying = IsPlayOnStartRequested() || isRegressionRun; // 回帰テストはいつも再生で始める（場面が動く形で測る）
+    settings.m_scriptReloadTestFrames = ReadScriptReloadFrames();
+    // 保存したら裏で Game をビルドするか（E4 ③）。環境変数で切ったとき、回帰テスト、読み直しの確かめ（FW12_SCRIPT_RELOAD_FRAMES）の間は切る（確かめの中で鍵の外のビルドを走らせない）
+    settings.m_isScriptAutoBuildAllowed = IsScriptAutoBuildAllowed() && !isRegressionRun && settings.m_scriptReloadTestFrames == 0;
     // シェーダーの読み直し（F5）で読む、リポジトリの元の .hlsl のフォルダ。実行ファイルは Build/<Platform>/<Configuration>/ にある（Directory.Build.props の OutDir）ので、
     // 3 段上がリポジトリ。exe を別の所に写すと見つからない（頼んだときに Error）
     settings.m_engineShaderSourceDirectory = (executableDirectory / ".." / ".." / ".." / "EngineAssets" / "Shaders").lexically_normal();
@@ -239,6 +260,12 @@ int WINAPI wWinMain(_In_ HINSTANCE instance, [[maybe_unused]] _In_opt_ HINSTANCE
     settings.m_engineAssetSourceDirectory = (executableDirectory / ".." / ".." / ".." / "EngineAssets").lexically_normal();
     // プロジェクトの窓の木の Source（コードをダブルクリックでエディターで開く。9 の段のレーン J）
     settings.m_projectCodeSourceDirectory = (executableDirectory / ".." / ".." / ".." / "Source").lexically_normal();
+    // プロジェクトの窓の「作る > C++ の Component」（作った物の名前の C4）: 雛形は Source/Game/Components に書き、Game.vcxproj に足す。分類は "Game"
+    settings.m_componentCodeDirectory = (executableDirectory / ".." / ".." / ".." / "Source" / "Game" / "Components").lexically_normal();
+    // 木の Source/Game の下のフォルダを右クリックしたときは、そのフォルダに書く（E4 ⑤）
+    settings.m_componentCodeRoot = (executableDirectory / ".." / ".." / ".." / "Source" / "Game").lexically_normal();
+    settings.m_componentProjectFile = (executableDirectory / ".." / ".." / ".." / "Game.vcxproj").lexically_normal();
+    settings.m_componentCategory = "Game";
 #endif
 
     Engine::Application application;
@@ -250,16 +277,13 @@ int WINAPI wWinMain(_In_ HINSTANCE instance, [[maybe_unused]] _In_opt_ HINSTANCE
         ENGINE_LOG_ERROR(std::format("failed: the command line: {}", commandLineError));
     }
 #endif
-    // Game は Game のモジュール（エディターの構成では Game.dll）が作り、同じモジュールが消す（エンジン化の E4 ①）
-    const std::optional<GameEntryFunctions> entry = FindGameEntry(executableDirectory);
-    const auto destroyGame = [&entry](Engine::IGame* game) { entry->m_destroy(game); };
-    std::unique_ptr<Engine::IGame, decltype(destroyGame)> game(entry ? entry->m_create() : nullptr, destroyGame);
-    if (game == nullptr) {
-        ENGINE_LOG_ERROR("Could not create the game.");
+    // Game は Game のモジュール（エディターの構成では Game.dll）が作り、同じモジュールが消す（エンジン化の E4）
+    std::optional<Engine::GameModule> gameModule = FindGameEntry(executableDirectory);
+    if (!gameModule.has_value()) {
         application.Finalize();
         return 1;
     }
-    const int exitCode = application.Run(*game);
+    const int exitCode = application.Run(*gameModule);
     application.Finalize();
     return exitCode;
 }

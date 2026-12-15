@@ -2,6 +2,7 @@
 
 #include <cstdint>
 
+#include "Engine/Render/FixedOutput.h"
 #include "Engine/Render/RenderContext.h"
 
 namespace Engine {
@@ -77,6 +78,25 @@ namespace Engine {
         ///        作り、PostEffectPass の入力を差し替える。RenderSystem が、視点ごとに記録の loop（影と場面の束、後の束、編集用の視点）で飛ばす。Game が足すパスは
         ///        既定の false のまま、パストレースの視点でも記録される（場面の的に描くパスは、PostEffectPass が差し替えた的を読むので絵に出ない）。Release ではパストレースの視点が無いので、どのパスも飛ばされない。
         [[nodiscard]] virtual bool IsReplacedByPathTrace() const { return false; }
+
+        /// @brief 場面を描く大きさ（RenderSystem::GetRenderWidth。TAA の t3）に合わせる的を持つか（既定は false。出力の大きさに合わせる）。
+        /// @note  true を返すのは、TaaPass より前に場面の的の大きさで描く・読むパス（場面の的、速度の的、AO、体積の火、水の写し）。RenderSystem は、
+        ///        true のパスの OnResize に、出力の大きさでなく、その視点の描く大きさを渡す。出力の大きさが変わらずに描く大きさだけが変わったとき
+        ///        （カメラの欄「TAA の描く解像度」か縁の取り方を替えたとき）も、Draw の頭（PrepareFrame の前。フレームの外）で OnResize を呼ぶ。
+        ///        縁の取り方が Taa でない視点と、描く解像度が 100% の視点では、描く大きさは出力の大きさと同じ。
+        [[nodiscard]] virtual bool IsDrawnAtRenderSize() const { return false; }
+
+        /// @brief 固定の出力（Game02 の D-017）を窓へ引き伸ばした後に、窓へ描く物を持つか（既定は false。L-2b。標準のパスでは SpritePass の、窓の解像度で描く UI）。
+        /// @note  true のパスは、固定の出力の間、メインの視点の RecordFixedOutputUpscale の後（ImGui の前）に DrawOverFixedOutput が呼ばれる。
+        [[nodiscard]] virtual bool IsDrawnOverFixedOutput() const { return false; }
+
+        /// @brief 固定の出力を窓へ引き伸ばした後に、窓へ描く（IsDrawnOverFixedOutput が true のパスだけ。L-2b）。
+        /// @param context            メインの視点の RenderContext。描く先は窓（Release は裏のバッファ、Debug は最後の的）で、m_outputWidth / m_outputHeight は窓の大きさ
+        /// @param rect               窓の中の絵の矩形（RenderSystem::GetFixedOutputRect）
+        /// @param fixedOutputWidth   固定の出力の幅（パスが Draw で使った出力の座標の幅。MapFixedOutputPointToWindow に渡す）
+        /// @param fixedOutputHeight  固定の出力の高さ
+        virtual void DrawOverFixedOutput([[maybe_unused]] RenderContext& context, [[maybe_unused]] const FixedOutputRect& rect, [[maybe_unused]] int fixedOutputWidth,
+            [[maybe_unused]] int fixedOutputHeight) {}
 
         /// @brief 視点の出力の大きさ（メインの視点は RenderSystem::GetOutputWidth。8c-1）が変わったときに呼ばれる（RenderSystem::ResizeOutput）。
         /// @param view   大きさが変わった視点（8c-2。出力の大きさに合わせる的は、視点ごとに持つ。RenderViewId::Editor は、Debug の Scene の窓の中身の大きさで、

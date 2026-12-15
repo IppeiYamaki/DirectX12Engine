@@ -41,9 +41,16 @@ namespace Engine {
     }
 
     void EditorMenu::AddItem(EditorMenuItem item) {
+        if (item.m_owner == 0) {
+            item.m_owner = m_ownerForNewItems;
+        }
         // 同じ鍵の項目の後ろに入れる（同じ値は足した順）
         const auto position = std::upper_bound(m_items.begin(), m_items.end(), item, IsOrderedBefore);
         m_items.insert(position, std::move(item));
+    }
+
+    std::size_t EditorMenu::RemoveItemsOf(std::uint32_t owner) {
+        return std::erase_if(m_items, [owner](const EditorMenuItem& item) { return item.m_owner == owner; });
     }
 
     bool EditorMenu::HasItems(EditorMenuKind menu) const {

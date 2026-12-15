@@ -56,11 +56,16 @@ namespace Engine {
         std::optional<ObjectTableLocation> m_objectTable;                  ///< このフレームの物の表の場所（RenderSystem が束の頭で置く。書けなかったフレーム（リングが溢れた）は無く、描く要求を描かない。DOD-1 の ③）
         int m_outputWidth = 0;                                             ///< 出力の幅（パスが描く最後の先の大きさ。RenderSystem::GetOutputWidth の値を、RenderSystem が束の頭で置く。8c-1）
         int m_outputHeight = 0;                                            ///< 出力の高さ（同じ）
+        int m_renderWidth = 0;                                             ///< 場面を描く幅（TaaPass より前のパスが、場面の的と途中の的の大きさとして読む。縁の取り方が Taa で描く解像度が 100% 未満の視点だけ
+                                                                           ///< 出力より小さい。ほかは m_outputWidth と同じ。RenderSystem::GetRenderWidth の今の視点の値を、RenderSystem が束の頭で置く。TAA の t3）
+        int m_renderHeight = 0;                                            ///< 場面を描く高さ（同じ）
+        bool m_isFixedOutputActive = false;                                ///< この視点が固定の出力（Game02 の D-017）に描くか（メインの視点で固定の出力の間だけ true。RenderSystem が束の頭で置く。L-2b）
         RenderTarget* m_outputTarget = nullptr;                            ///< 出力の的（借用。Debug の最後の的。編集用の視点（8c-2）では編集用の的。nullptr なら出力は裏のバッファと深度バッファ。RenderSystem が束の頭で置く。8c-1）
         std::span<RenderTarget* const> m_displayTargets;                   ///< ImGui の窓に出す的の列（借用。Debug の最後の的と編集用の的のうち、作ってある物。Release は空）。最後に描くパス（ImGuiPass）が、読む状態へ遷移させる。RenderSystem が束の頭で置く（8c-2）
         std::uint64_t m_reservedRingBytes = 0;                             ///< リングの区画の終わりに残す大きさ（バイト。後に、区画の残りを数えずに定数を切り出す物の分）。入る分だけ切り出すパスは、GetUsableRingBytes で残りからこれを除いて数える。Debug で編集用の視点を描くフレームの、メインの視点の後の束だけ、RenderSystem が編集用の視点の分を入れる（8c-2。FW12-GPU-004）。ほかは 0
         bool m_isSwapChainBufferBound = false;                             ///< BindSwapChainBuffer で本物の裏のバッファを置いたか（ImGuiPass の後。RenderSystem::RestoreFrameBindings はアサートで止める）
         ID3D12RootSignature* m_computeRootSignature = nullptr;             ///< 標準の計算のルートシグネチャ（借用。RenderSystem が束の頭で置く。9e4。BindComputePipeline が置く）
+        bool m_isFrameUnjittered = false;                                  ///< TAA の後か（TaaPass が RenderSystem::BindUnjitteredFrameConstants で立てる。立っていれば、束の頭と置き直しは、ジッターの無い FrameCB を置く。TAA の t2）
         std::uint64_t m_frameConstantsGpuAddress = 0;                      ///< この束の視点の FrameCB の GPU の番地（計算のルートシグネチャの b0 に置く。RenderSystem が束の頭で置く。9e4）
         RenderTarget* m_sceneColorOverride = nullptr;                      ///< PostEffectPass が場面の色の代わりに読む 1 サンプルの的（借用。パストレースの視点で PathTracePass が入れる。nullptr なら場面の的を読む。PT0）
 

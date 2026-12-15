@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <functional>
 #include <memory>
 #include <string_view>
 #include <vector>
@@ -48,6 +49,15 @@ namespace Engine {
 
         /// @brief 登録した型の数。
         [[nodiscard]] static std::size_t GetComponentCount();
+
+        /// @brief predicate が true を返す型を、引く表から外す（Game の DLL の差し替えで、古い DLL の型を外す。エンジン化の E4 ②）。
+        /// @return 外した型の情報（ポインタは、外した後もプログラムが終わるまで有効。ReinstateComponents で戻せる）
+        /// @note  外した型は、名前でも型の ID でも引けず、一覧にも出ない。同じ名前の型を、また登録できる。外した型の Component が場面に残っていないことは、呼ぶ側が決める。
+        static std::vector<const ComponentTypeRegistration*> RetireComponentsIf(const std::function<bool(const ComponentTypeRegistration&)>& predicate);
+
+        /// @brief RetireComponentsIf で外した型を、引く表に戻す（新しい DLL が読めなかったとき、古い DLL の型に戻す）。同じ名前の型が登録されていれば、Warn を出して戻さない。
+        /// @return 戻した型の数
+        static std::size_t ReinstateComponents(const std::vector<const ComponentTypeRegistration*>& registrations);
 
         /// @brief 名前で型を引き、既定のコンストラクタで作って object に足す（AddComponent<T>() と同じく、追加待ちに入れて OnAwake を呼ぶ）。
         /// @return 足した Component。名前が登録されていなければ Error を出して nullptr

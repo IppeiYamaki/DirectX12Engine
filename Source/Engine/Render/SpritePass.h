@@ -2,6 +2,7 @@
 
 #include <array>
 #include <memory>
+#include <span>
 
 #include "Engine/Render/IRenderPass.h"
 #include "Engine/Render/SpriteItem.h"
@@ -46,13 +47,22 @@ namespace Engine {
         /// @return 失敗したら Error を出し、借りた物を外して false（CPP-ERR-003）
         [[nodiscard]] bool Initialize(GraphicsDevice& device, RenderSystem& renderSystem) override;
         void Finalize() override;
+        /// @brief 四角の列を出力へ描く。固定の出力の間は、窓の解像度で描く物（列の後ろの続き。L-2b）を描かない（DrawOverFixedOutput が窓へ描く）。
         void Draw(RenderContext& context) override;
+        [[nodiscard]] bool IsDrawnOverFixedOutput() const override { return true; }
+        /// @brief 窓の解像度で描く物（列の後ろの続き）を、角を窓の中の絵の矩形へ写して窓へ描く（L-2b）。
+        void DrawOverFixedOutput(RenderContext& context, const FixedOutputRect& rect, int fixedOutputWidth, int fixedOutputHeight) override;
         void OnResize([[maybe_unused]] RenderViewId view, [[maybe_unused]] int width, [[maybe_unused]] int height) override {}
         [[nodiscard]] const wchar_t* GetMarkerName() const override { return L"SpritePass"; }
 
     private:
         /// @brief 描き方の標準のシェーダー（DistanceFieldText は SpriteText、ほかは Sprite）。
         [[nodiscard]] const Shader& GetShader(SpriteShading shading) const;
+        /// @brief items を、並べた順に、今の描く先へ描く（Draw と DrawOverFixedOutput の中身）。角は mapCorner で画面の画素に直してから、
+        ///        出力の大きさ（RenderContext::m_outputWidth）でクリップ空間へ写す。
+        /// @param rect              角を写す窓の中の絵の矩形（mapToWindow が false なら使わない）
+        /// @param fixedOutputWidth  角の座標の出力の幅（mapToWindow が false なら使わない）
+        void DrawItems(RenderContext& context, std::span<const SpriteItem> items, bool mapToWindow, const FixedOutputRect& rect, int fixedOutputWidth, int fixedOutputHeight);
 
         std::shared_ptr<Shader> m_shader;               ///< 標準の Sprite シェーダー（RenderSystem と共有する。PSO の鍵が指す）
         std::shared_ptr<Shader> m_textShader;           ///< 標準の SpriteText シェーダー（字。RenderSystem と共有する。PSO の鍵が指す）

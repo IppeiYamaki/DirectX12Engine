@@ -14,6 +14,7 @@ static const uint GPU_PARTICLE_MAX_HITS = 64;    // 当たりの数の上限（C
 static const uint GPU_PARTICLE_HITS_COUNT = 0;   // 当たりの列の頭: 当たりの数
 static const uint GPU_PARTICLE_HITS_FAILURES = 4; // 当たりの列の頭: 空きが無くて生めなかった数
 static const uint GPU_PARTICLE_HITS_FREE_COUNT = 8; // 当たりの列の頭: 空きの列に積んである番号の数（読み戻しの後も 0 に戻さない）
+static const uint GPU_PARTICLE_HITS_RING_BASE = 12; // 当たりの列の頭: 決まった順の頭の枠 + 1（0 は off。C++ の GpuParticlePass::ReserveDeterministicSlots が生む前に書く）
 static const uint GPU_PARTICLE_HITS_FIRST = 16;  // 当たりの列の 1 つ目の位置
 
 // 種類（C++ の GpuParticleKind と同じ値）
@@ -31,6 +32,14 @@ static const uint GPU_PARTICLE_KIND_FOAM_RING = 8;       // 泡の輪（R の水
 bool IsGpuParticleSoftKind(uint kind)
 {
     return kind == GPU_PARTICLE_KIND_WATERFALL_MIST || kind == GPU_PARTICLE_KIND_SPRAY_CLOUD || kind == GPU_PARTICLE_KIND_FOAM_RING;
+}
+
+// 影を掛ける種類（水の粒。GpuParticleShadowCS が光の当たる割合を求め、GpuParticleVS が光の項に掛ける）。雨と雪は数が多く、場面の全体に降るので掛けない。
+// 火の粉は自分で光るので掛けない
+bool IsGpuParticleShadowedKind(uint kind)
+{
+    return kind == GPU_PARTICLE_KIND_WATER_DRIP || kind == GPU_PARTICLE_KIND_WATER_SPLASH || kind == GPU_PARTICLE_KIND_WATERFALL_SPRAY ||
+           kind == GPU_PARTICLE_KIND_WATERFALL_MIST || kind == GPU_PARTICLE_KIND_SPRAY_CLOUD || kind == GPU_PARTICLE_KIND_FOAM_RING;
 }
 
 // packed のビット: 0〜7 が種類、8〜15 が種類ごとの印（雪は 1 で「面に止まっている」）、16〜31 が生まれた時の命（half）
@@ -109,10 +118,21 @@ float DecodeGpuParticleCloudSizeScale(uint flags)
     return flags == 0u ? 1.0f : (float)flags / GPU_PARTICLE_CLOUD_SIZE_STEPS;
 }
 
-// 粒を 1 つ生む（空きの列から番号を取って書く。flags は種類ごとの印）。空きが無ければ生まず、当たりの列の頭の「生めなかった数」に 1 を足して false
+// 決まった順が on か（当たりの列の頭の RING_BASE が 0 でない。on の間は、空きの列を使わず、生む側のスレッドの番号で枠を決める）
+bool IsGpuParticleDeterministicOrder(RWByteAddressBuffer hits)
+{
+    return hits.Load(GPU_PARTICLE_HITS_RING_BASE) != 0u;
+}
+
+// 粒を 1 つ生む（空きの列から番号を取って書く。flags は種類ごとの印）。空きが無ければ生まず、当たりの列の頭の「生めなかった数」に 1 を足して false。
+// 決まった順が on の間は生まずに false（枠を決められないため。生めなかった数にも足さない。決まった順で生むのは EmitGpuParticleWithFlagsAt）
 bool EmitGpuParticleWithFlags(RWByteAddressBuffer particles, RWByteAddressBuffer freeList, RWByteAddressBuffer hits, float3 position,
                               float3 velocity, float life, uint kind, uint flags)
 {
+    if (IsGpuParticleDeterministicOrder(hits))
+    {
+        return false;
+    }
     uint previous = 0;
     hits.InterlockedAdd(GPU_PARTICLE_HITS_FREE_COUNT, 0xFFFFFFFFu, previous); // 1 を引く
     if ((int)previous <= 0)
@@ -138,9 +158,39 @@ bool EmitGpuParticle(RWByteAddressBuffer particles, RWByteAddressBuffer freeList
     return EmitGpuParticleWithFlags(particles, freeList, hits, position, velocity, life, kind, 0u);
 }
 
-// 粒の枠を空きの列へ返す（GpuParticleUpdateCS だけが呼ぶ）
+// 粒を 1 つ生む（emitIndex は、このディスパッチの中の生む番号。0 〜 ReserveDeterministicSlots に渡した数 − 1。1 つの番号で生むのは 1 粒まで）。
+// 決まった順が on なら、枠（頭 + emitIndex を枠の数で割った余り）に書く（生きている粒がいても上書きする）。off なら EmitGpuParticleWithFlags と同じ
+bool EmitGpuParticleWithFlagsAt(RWByteAddressBuffer particles, RWByteAddressBuffer freeList, RWByteAddressBuffer hits, float3 position,
+                                float3 velocity, float life, uint kind, uint flags, uint emitIndex)
+{
+    const uint ringBase = hits.Load(GPU_PARTICLE_HITS_RING_BASE);
+    if (ringBase == 0u)
+    {
+        return EmitGpuParticleWithFlags(particles, freeList, hits, position, velocity, life, kind, flags);
+    }
+    GpuParticle particle;
+    particle.position = position;
+    particle.life = life;
+    particle.velocity = velocity;
+    particle.packed = SetGpuParticleFlags(PackGpuParticleKind(kind, life), flags);
+    StoreGpuParticle(particles, (ringBase - 1u + emitIndex) % GPU_PARTICLE_CAPACITY, particle);
+    return true;
+}
+
+// 粒を 1 つ生む（印なし。emitIndex は EmitGpuParticleWithFlagsAt と同じ）
+bool EmitGpuParticleAt(RWByteAddressBuffer particles, RWByteAddressBuffer freeList, RWByteAddressBuffer hits, float3 position,
+                       float3 velocity, float life, uint kind, uint emitIndex)
+{
+    return EmitGpuParticleWithFlagsAt(particles, freeList, hits, position, velocity, life, kind, 0u, emitIndex);
+}
+
+// 粒の枠を空きの列へ返す（GpuParticleUpdateCS だけが呼ぶ）。決まった順が on の間は返さない（枠は生む側が順に上書きする）
 void FreeGpuParticle(RWByteAddressBuffer freeList, RWByteAddressBuffer hits, uint index)
 {
+    if (IsGpuParticleDeterministicOrder(hits))
+    {
+        return;
+    }
     uint slot = 0;
     hits.InterlockedAdd(GPU_PARTICLE_HITS_FREE_COUNT, 1u, slot);
     freeList.Store(slot * 4u, index);

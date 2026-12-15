@@ -44,6 +44,9 @@ namespace {
         return std::min(nearZ, std::min(farZ - kMinClipPlaneGap, std::nextafter(farZ, 0.0f)));
     }
 
+    /// @brief インスペクターの TAA の履歴の重みの速さ（範囲は、セッターのアサートに当たらない kMinTaaHistoryWeight〜kMaxTaaHistoryWeight）。
+    constexpr float kTaaHistoryWeightDragSpeed = 0.001f;
+
     /// @brief インスペクターのブルームの閾値と強さの速さと上限。
     constexpr float kBloomDragSpeed = 0.01f;
     constexpr float kMaxDebugBloomValue = 10.0f;
@@ -198,6 +201,65 @@ namespace Engine {
         m_ambientOcclusionRayCount = rayCount;
     }
 
+    void CameraComponent::SetAntiAliasingMode(AntiAliasingMode mode) {
+        const bool isUsable = mode == AntiAliasingMode::Msaa || mode == AntiAliasingMode::Taa || mode == AntiAliasingMode::None;
+        ENGINE_ASSERT(isUsable, "An anti-aliasing mode must be one of AntiAliasingMode.");
+        if (!isUsable) {
+            return;
+        }
+        m_antiAliasingMode = mode;
+    }
+
+    void CameraComponent::SetTaaHistoryWeight(float weight) {
+        const bool isUsable = std::isfinite(weight) && weight >= kMinTaaHistoryWeight && weight <= kMaxTaaHistoryWeight;
+        ENGINE_ASSERT(isUsable, "A TAA history weight must be finite and between 0.8 and 0.98.");
+        if (!isUsable) {
+            return;
+        }
+        m_taaHistoryWeight = weight;
+    }
+
+    void CameraComponent::SetTaaJitterLength(std::uint32_t length) {
+        const bool isUsable = length == kShortTaaJitterLength || length == kLongTaaJitterLength;
+        ENGINE_ASSERT(isUsable, "A TAA jitter length must be 8 or 16.");
+        if (!isUsable) {
+            return;
+        }
+        m_taaJitterLength = length;
+    }
+
+    void CameraComponent::SetTaaRenderScalePercent(std::uint32_t percent) {
+        const bool isUsable = IsTaaRenderScalePercent(percent);
+        ENGINE_ASSERT(isUsable, "A TAA render scale must be 100, 77, 67, 59 or 50 percent.");
+        if (!isUsable) {
+            return;
+        }
+        m_taaRenderScalePercent = percent;
+    }
+
+    void CameraComponent::SetFixedOutputSize(std::uint32_t width, std::uint32_t height) {
+        SetFixedOutputWidth(width);
+        SetFixedOutputHeight(height);
+    }
+
+    void CameraComponent::SetFixedOutputWidth(std::uint32_t width) {
+        const bool isUsable = IsFixedOutputSizeUsable(width);
+        ENGINE_ASSERT(isUsable, "A fixed output width must be 0 to 4096.");
+        if (!isUsable) {
+            return;
+        }
+        m_fixedOutputWidth = width;
+    }
+
+    void CameraComponent::SetFixedOutputHeight(std::uint32_t height) {
+        const bool isUsable = IsFixedOutputSizeUsable(height);
+        ENGINE_ASSERT(isUsable, "A fixed output height must be 0 to 4096.");
+        if (!isUsable) {
+            return;
+        }
+        m_fixedOutputHeight = height;
+    }
+
     void CameraComponent::SetAutoExposureMinScale(float minScale) {
         const bool isUsable = std::isfinite(minScale) && minScale > 0.0f && minScale <= 1.0f;
         ENGINE_ASSERT(isUsable, "An auto exposure minimum scale must be finite, positive and at most 1.");
@@ -284,6 +346,12 @@ namespace Engine {
         view.m_postEffects.m_outputGamma = m_outputGamma;
         view.m_postEffects.m_isDitherEnabled = m_isDitherEnabled;
         view.m_postEffects.m_isFxaaEnabled = m_isFxaaEnabled;
+        view.m_postEffects.m_antiAliasingMode = m_antiAliasingMode;
+        view.m_postEffects.m_taaHistoryWeight = m_taaHistoryWeight;
+        view.m_postEffects.m_taaJitterLength = m_taaJitterLength;
+        view.m_postEffects.m_taaRenderScalePercent = m_taaRenderScalePercent;
+        view.m_fixedOutputWidth = m_fixedOutputWidth;
+        view.m_fixedOutputHeight = m_fixedOutputHeight;
         view.m_postEffects.m_isAmbientOcclusionEnabled = m_isAmbientOcclusionEnabled;
         view.m_postEffects.m_ambientOcclusionRadius = m_ambientOcclusionRadius;
         view.m_postEffects.m_ambientOcclusionStrength = m_ambientOcclusionStrength;
@@ -318,6 +386,31 @@ namespace Engine {
             .Code("SetClipPlanes({nearZ}, {farZ})");
         ENGINE_PROPERTY(t, "clearColor", GetClearColor, SetClearColor).Label("背景の色", "Clear color").ColorRgb();
         ENGINE_PROPERTY(t, "priority", GetPriority, SetPriority).Label("優先度", "Priority");
+        t.BeginGroup("縁の取り方", "Anti-aliasing");
+        ENGINE_PROPERTY(t, "antiAliasing", GetAntiAliasingMode, SetAntiAliasingMode)
+            .Label("縁の取り方", "Anti-aliasing")
+            .Enum({ EnumItem(AntiAliasingMode::Msaa, "Msaa", "MSAA", "MSAA"), EnumItem(AntiAliasingMode::Taa, "Taa", "TAA", "TAA"),
+                EnumItem(AntiAliasingMode::None, "None", "なし", "None") });
+        ENGINE_PROPERTY(t, "taaHistoryWeight", GetTaaHistoryWeight, SetTaaHistoryWeight)
+            .Label("TAA の履歴の重み", "TAA history weight")
+            .Speed(kTaaHistoryWeightDragSpeed)
+            .Range(kMinTaaHistoryWeight, kMaxTaaHistoryWeight);
+        ENGINE_PROPERTY(t, "taaJitterLength", GetTaaJitterLength, SetTaaJitterLength)
+            .Label("TAA のジッターの並び", "TAA jitter length")
+            .Enum({ EnumItem(kShortTaaJitterLength, "8", "8", "8"), EnumItem(kLongTaaJitterLength, "16", "16", "16") });
+        ENGINE_PROPERTY(t, "taaRenderScale", GetTaaRenderScalePercent, SetTaaRenderScalePercent)
+            .Label("TAA の描く解像度", "TAA render scale")
+            .Enum({ EnumItem(100u, "100", "100%", "100%"), EnumItem(77u, "77", "77%", "77%"), EnumItem(67u, "67", "67%", "67%"), EnumItem(59u, "59", "59%", "59%"),
+                EnumItem(50u, "50", "50%", "50%") });
+        t.EndGroup();
+        t.BeginGroup("固定の出力", "Fixed output");
+        ENGINE_PROPERTY(t, "fixedOutputWidth", GetFixedOutputWidth, SetFixedOutputWidth)
+            .Label("固定の出力の幅", "Fixed output width")
+            .Range(0.0, static_cast<double>(kMaxFixedOutputSize));
+        ENGINE_PROPERTY(t, "fixedOutputHeight", GetFixedOutputHeight, SetFixedOutputHeight)
+            .Label("固定の出力の高さ", "Fixed output height")
+            .Range(0.0, static_cast<double>(kMaxFixedOutputSize));
+        t.EndGroup();
         t.BeginGroup("ブルーム", "Bloom");
         ENGINE_PROPERTY(t, "bloom", IsBloomEnabled, SetBloomEnabled).Label("ブルーム", "Bloom");
         ENGINE_PROPERTY(t, "bloomThreshold", GetBloomThreshold, SetBloomThreshold).Label("ブルームの閾値", "Bloom threshold").Speed(kBloomDragSpeed).DragRange(0.0, kMaxDebugBloomValue).Min(0.0);

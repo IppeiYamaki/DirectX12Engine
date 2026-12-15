@@ -31,6 +31,7 @@ namespace Engine {
     ///        - EditorLinePass（ENGINE_DEBUG_TOOLS のとき、このパスが足す。編集用の視点（Debug の Scene の窓）だけに描く。8c-2c）
     ///        - PathTracePass（ENGINE_DEBUG_TOOLS のとき、このパスが足す。パストレースの視点だけ、平均の絵を PostEffectPass の入力にする。PT0）
     ///        - PostEffectPass
+    ///        - WorldTextPass（3D 空間の字。WorldText が積む。場面の深度を読むので SceneTargetPass を渡す）
     ///        - SpritePass
     ///        - DebugLinePass（ENGINE_DEBUG_TOOLS のとき、AddStandardDebugRenderPasses が足す）
     ///        - EditorPickPass（ENGINE_DEBUG_TOOLS のとき、AddStandardDebugRenderPasses が足す。Debug の Scene の窓のクリックで選ぶ物の番号の的を、頼みのあるフレームの
@@ -62,6 +63,8 @@ namespace Engine {
     ///        - 編集用の線（EditorLinePass。Debug の Scene の窓の格子。8c-2c）は、遮蔽の後、ポストエフェクトの前に描く（場面の的に深度を見て描くので、手前の不透明の物に隠れる。深度を書かない透明の物と粒は線を隠さず、その奥の線が上に出る。
     ///          遮蔽の後なので線は暗くならず、ポストエフェクトの前なので出口の色が掛かる）。編集用の視点だけに描き、メインの視点（Game の窓と Release の画面）には描かない。
     ///        - ポストエフェクト（PostEffectPass）は、粒と遮蔽の後に置く（粒もブルームで光る）。
+    ///        - 3D 空間の字（WorldTextPass）は、ポストエフェクトの後、画面の 2D の前に描く（字にブルーム、出口の色、ディザ、FXAA を掛けず、夜でも昼でも同じ色で出す。
+    ///          画面の UI は字の上に出る。出力の深度は場面の深度でないので、場面の深度を読んでシェーダーで比べ、物の陰を捨てる）。
     ///        - 画面の 2D（SpritePass）は、ポストエフェクトの後、デバッグの線の前に描く（UI にブルーム、出口の色、ディザ、FXAA を掛けない。
     ///          デバッグの線と ImGui の窓は UI の上に出る）。
     ///        - デバッグの線（DebugLinePass）は、透明の物と粒の後に描く（深度を見ずに描くので、線を透明の物（ガラスなど）と粒の上に出す）。

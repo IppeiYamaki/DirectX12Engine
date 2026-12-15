@@ -1,5 +1,6 @@
 #include "Game/GameMain.h"
 
+#include <chrono>
 #include <format>
 #include <memory>
 #include <optional>
@@ -24,8 +25,10 @@
 #include "Game/Photo/PhotoSceneCatalog.h"
 #include "Game/SampleUi.h"
 #include "Game/SceneFlow.h"
+#include "Game/Scenes/Tests/RenderBaselineTerrainView.h"
 #include "Game/Scenes/Tests/TestSceneCatalog.h"
 #include "Game/Scenes/Tests/TestSceneHelp.h"
+#include "Game/Scenes/Tests/TreeShadowTestTrees.h"
 #include "Game/Scenes/DemoScene.h"
 
 #if ENGINE_DEBUG_TOOLS
@@ -178,6 +181,16 @@ bool GameMain::OnInitialize(Engine::Application& application) {
         }
     }
 #endif
+    // 見せ方の名前（回帰テストの組の variant、起動の引数 --scene-variant）を読むのはテストの Scene だけ。ほかの Scene に付けたら誤り（回帰テストは失敗にする。
+    // 書き間違いで既定の見せ方のまま撮らないため）
+    if (const std::string* const variant = application.FindSceneVariant();
+        variant != nullptr && (startupSceneName == nullptr || !FindTestSceneIdByName(*startupSceneName).has_value())) {
+        ENGINE_LOG_ERROR(std::format("failed: the scene variant \"{}\" is only for a test scene (the first scene is {}).", *variant,
+            startupSceneName != nullptr ? *startupSceneName : std::string(kDemoSceneName)));
+        if (regressionSceneName != nullptr) {
+            return false;
+        }
+    }
     // Game の操作を登録する（Scene より先。DemoScene、TitleScene、LoadingScene と HopSequence は OnLoad / OnStart で名前から引く）
     RegisterInputActions(application.GetInputActions());
 #if ENGINE_DEBUG_TOOLS
@@ -225,8 +238,8 @@ bool GameMain::OnInitialize(Engine::Application& application) {
     m_photoKit = std::make_unique<PhotoKit>(PhotoKit{ std::move(*photoMeshes), litShader, toonShader, pbrShader, m_sceneFlow->GetUiFont() });
     m_photoKit->m_terrainShader = application.GetRenderSystem().GetStandardShader(Engine::StandardShader::Terrain);
     m_photoKit->m_mtoonShader = application.GetRenderSystem().GetStandardShader(Engine::StandardShader::MToon);
-#if ENGINE_DEBUG_TOOLS
-    // 桜とたき火の Scene の材料は重いので、その Scene を初めて開いたときに 1 回だけ作る（PhotoKit が持つので、GraphicsDevice より先に手放す）
+    // 桜とたき火の Scene の材料は重いので、その Scene を初めて開いたときに 1 回だけ作る（PhotoKit が持つので、GraphicsDevice より先に手放す）。
+    // Release でも作る（2026-12-11。Release の重さを測り、最初の Scene にもできるように。前は Debug と Development だけで、Release は平らな地面で開いた）
     m_photoKit->m_loadSakuraAssets = [&device = application.GetGraphicsDevice(), cache = std::shared_ptr<const PhotoSakuraAssets>(), hasTried = false]() mutable {
         if (!hasTried) {
             hasTried = true;
@@ -241,6 +254,7 @@ bool GameMain::OnInitialize(Engine::Application& application) {
         }
         return cache;
     };
+#if ENGINE_DEBUG_TOOLS
     // 水面と滝の Scene の材料も、その Scene を初めて開いたときに 1 回だけ作る
     m_photoKit->m_loadWaterAssets = [&device = application.GetGraphicsDevice(), cache = std::shared_ptr<const PhotoWaterAssets>(), hasTried = false]() mutable {
         if (!hasTried) {
@@ -255,6 +269,27 @@ bool GameMain::OnInitialize(Engine::Application& application) {
         return cache;
     };
 #endif
+    // 木の影のテストの Scene の木も、その Scene を初めて開いたときに 1 回だけ作る（Release でも重さを測るので、どの構成でも入れる。T1）
+    m_photoKit->m_loadTreeShadowTrees = [&device = application.GetGraphicsDevice(), cache = std::shared_ptr<const TreeShadowTestTrees>(), hasTried = false]() mutable {
+        if (!hasTried) {
+            hasTried = true;
+            if (std::optional<TreeShadowTestTrees> trees = TryCreateTreeShadowTestTrees(device)) {
+                cache = std::make_shared<const TreeShadowTestTrees>(std::move(*trees));
+            }
+        }
+        return cache;
+    };
+    // 描画の基準の場面の地形の視点の材料も、その見せ方を初めて開いたときに 1 回だけ作る（Release でも基準の絵を撮るので、どの構成でも入れる）
+    m_photoKit->m_loadRenderBaselineTerrain = [&device = application.GetGraphicsDevice(), cache = std::shared_ptr<const RenderBaselineTerrainAssets>(),
+                                                  hasTried = false]() mutable {
+        if (!hasTried) {
+            hasTried = true;
+            if (std::optional<RenderBaselineTerrainAssets> assets = TryCreateRenderBaselineTerrainAssets(device)) {
+                cache = std::make_shared<const RenderBaselineTerrainAssets>(std::move(*assets));
+            }
+        }
+        return cache;
+    };
     m_photoController = std::make_unique<PhotoController>();
     m_photoController->Initialize(application.GetInputActions());
     if (startupSceneName != nullptr) {
@@ -262,7 +297,8 @@ bool GameMain::OnInitialize(Engine::Application& application) {
             application.GetWorld().GetSceneManager().Request(CreatePhotoScene(*photoSceneId, PhotoContext{ m_photoKit.get(), m_photoController.get() }));
         }
         else if (const std::optional<TestSceneId> testSceneId = FindTestSceneIdByName(*startupSceneName)) {
-            application.GetWorld().GetSceneManager().Request(CreateTestScene(*testSceneId, TestContext{ m_photoKit.get() }));
+            const std::string* const variant = application.FindSceneVariant();
+            application.GetWorld().GetSceneManager().Request(CreateTestScene(*testSceneId, TestContext{ m_photoKit.get(), variant != nullptr ? *variant : std::string() }));
         }
     }
 #if ENGINE_DEBUG_TOOLS
@@ -410,7 +446,8 @@ void GameMain::RegisterInputActions(Engine::InputActions& actions) {
     actions.AddBinding(actions.AddAction(photo, GameActions::kPhotoNextCamera, Engine::InputActionKind::Button), Engine::InputBinding::FromKey(Engine::Key::C));
 
     // Tests: テストの Scene の操作。読むのはテストの Scene だけ（撮影用の Scene と DemoScene の間は、読む物が居ないので効かない）。同じキーを違う名前に結んでいるが、
-    // どの名前を読むかは開いているテストの Scene ごとに違う（カメラの置き場所 1・2 は PathTraceTestScene、形の切り替え 1〜4 とカメラ C は PunctualShadowTestScene）
+    // どの名前を読むかは開いているテストの Scene ごとに違う（カメラの置き場所 1・2 と、形の切り替えの 3・4 は PathTraceTestScene、形の切り替え 1〜4 とカメラ C は
+    // PunctualShadowTestScene）
     const Engine::InputActionMapId tests = actions.AddMap(GameActions::kTestMap);
     actions.AddBinding(actions.AddAction(tests, GameActions::kTestCamera1, Engine::InputActionKind::Button), Engine::InputBinding::FromKey(Engine::Key::Digit1));
     actions.AddBinding(actions.AddAction(tests, GameActions::kTestCamera2, Engine::InputActionKind::Button), Engine::InputBinding::FromKey(Engine::Key::Digit2));

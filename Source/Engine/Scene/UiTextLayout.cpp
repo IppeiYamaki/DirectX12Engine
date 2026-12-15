@@ -100,6 +100,25 @@ namespace Engine {
         }
     } // namespace
 
+    UiTextBlockSize MeasureUiText(std::span<const char32_t> codepoints, std::span<const float> advances, const FontLineMetrics& lineMetrics,
+        const UiTextStyle& style, float boxWidth) {
+        UiTextStyle measureStyle = style;
+        measureStyle.m_horizontalAlignment = UiTextHorizontalAlignment::Left;
+        measureStyle.m_verticalAlignment = UiTextVerticalAlignment::Top;
+        const UiTextLayoutResult layout = LayoutUiText(codepoints, advances, lineMetrics, measureStyle, Vector2(boxWidth, 0.0f));
+        UiTextBlockSize result;
+        if (layout.m_lineCount == 0) {
+            return result;
+        }
+        result.m_lineCount = layout.m_lineCount;
+        for (const UiTextGlyphPlacement& placement : layout.m_glyphs) {
+            result.m_size.x = std::max(result.m_size.x, placement.m_origin.x + advances[placement.m_index] * style.m_fontSize);
+        }
+        const float lineHeight = (lineMetrics.m_ascent + lineMetrics.m_descent + lineMetrics.m_lineGap) * style.m_fontSize * style.m_lineSpacing;
+        result.m_size.y = static_cast<float>(layout.m_lineCount - 1) * lineHeight + (lineMetrics.m_ascent + lineMetrics.m_descent) * style.m_fontSize;
+        return result;
+    }
+
     bool IsLineStartProhibited(char32_t codepoint) {
         switch (codepoint) {
         // cl-02 終わり括弧類

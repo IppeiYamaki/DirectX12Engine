@@ -233,6 +233,8 @@ namespace Engine {
         if (!context.BindComputePipeline(pipelineState) || !context.SetComputeConstants(std::as_bytes(std::span<const WeatherEmitCB>(&constants, 1)))) {
             return;
         }
+        // 決まった順が on なら、生む番号（スレッドの番号）の数だけ枠を取る（回帰の撮影。off なら何もしない）
+        m_gpuParticles->ReserveDeterministicSlots(context, candidateCount);
         GpuBuffer& particles = m_gpuParticles->GetParticles();
         GpuBuffer& freeList = m_gpuParticles->GetFreeList();
         GpuBuffer& hits = m_gpuParticles->GetHits();

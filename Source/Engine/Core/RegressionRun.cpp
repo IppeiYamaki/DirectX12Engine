@@ -10,7 +10,7 @@
 namespace Engine {
     namespace {
         /// @brief 組のファイルで使える名前。
-        constexpr std::string_view kCaseKeys[] = { "scene", "width", "height", "msaa", "vsync", "fixed_step", "seed", "warmup_frames", "measure_frames", "shots",
+        constexpr std::string_view kCaseKeys[] = { "scene", "variant", "width", "height", "msaa", "vsync", "fixed_step", "seed", "warmup_frames", "measure_frames", "shots",
             "load_timeout_frames", "note" };
 
         /// @brief 0 以上の整数の項目を読む（無ければ fallback のまま true。整数でなければ誤り）。
@@ -73,6 +73,15 @@ namespace Engine {
             return std::nullopt;
         }
         result.m_scene = std::string(scene->GetString());
+        if (const JsonValue* variant = root->Find("variant")) {
+            if (!variant->IsString() || variant->GetString().empty()) {
+                if (outError != nullptr) {
+                    *outError = "\"variant\" (the scene variant name) must be a non-empty string.";
+                }
+                return std::nullopt;
+            }
+            result.m_variant = std::string(variant->GetString());
+        }
         std::uint32_t width = static_cast<std::uint32_t>(result.m_width);
         std::uint32_t height = static_cast<std::uint32_t>(result.m_height);
         if (!TryReadCount(*root, "width", 64, width, outError) || !TryReadCount(*root, "height", 64, height, outError) ||

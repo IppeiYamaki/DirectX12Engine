@@ -11,6 +11,7 @@
 namespace Engine {
     class Application;
     class RenderSystem;
+    enum class RenderViewId : std::uint8_t; ///< 視点の番号（定義は RenderFrame.h）
 } // namespace Engine
 
 class PhotoScene;
@@ -69,4 +70,8 @@ private:
     std::optional<bool> m_savedOcclusionCulling; ///< 撮影の Scene が遮蔽のカリングを置く前の値（DOD-2 の ⑧'）
     std::optional<bool> m_savedFrustumCulling;
     std::optional<float> m_savedLodBias;
+#if ENGINE_DEBUG_TOOLS
+    std::optional<std::optional<Engine::RenderViewId>> m_savedPathTracedView; ///< 撮影の Scene がパストレースを置く前の視点（外側が空なら、まだ変えていない）
+    std::optional<bool> m_appliedPathTraced; ///< 撮影の Scene の値を最後に入れたときの値（同じ値の間は入れ直さない。Game の窓の「表示」で選んだ描き方を残すため）
+#endif
 };

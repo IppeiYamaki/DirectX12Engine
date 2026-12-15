@@ -113,7 +113,7 @@ bool DemoLandscapeScene::CreateLandscape() {
     const auto addPlants = [](Engine::VegetationComponent& plants, const PhotoSakuraPlantType& source, std::shared_ptr<Engine::Material> material,
                                const std::array<float, 2>& lodDistances, float maxDistance) {
         Engine::VegetationMeshTypeDesc desc;
-        for (const std::array<std::shared_ptr<Engine::Mesh>, 3>& lods : source.m_variants) {
+        for (const PhotoSakuraLodMeshes& lods : source.m_variants) {
             Engine::VegetationMeshVariant& variant = desc.m_variants.emplace_back();
             for (std::uint32_t lod = 0; lod < source.m_lodCount; ++lod) {
                 variant.m_lodMeshes[lod] = lods[lod];

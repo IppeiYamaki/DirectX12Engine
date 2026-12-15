@@ -2,6 +2,7 @@
 
 #if ENGINE_DEBUG_TOOLS
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 
@@ -28,6 +29,29 @@ namespace Engine {
 
     /// @brief 値を出す「出す物」か（絵でない。ポストエフェクトを外す）。
     [[nodiscard]] constexpr bool IsPathTraceValueOutput(PathTraceOutput output) { return output != PathTraceOutput::Image && output != PathTraceOutput::LightingOnlyNoShadow; }
+
+    /// @brief パストレースの帯の「光の引き方」（絵の経路が、空から作る環境の光と発光面（PT5）をどう数えるか。PT4。計画の問 T32 と final_pt5.md の問 C3）。
+    ///        値は PathTrace.hlsli の PATH_TRACE_ENVIRONMENT_* と同じ（名前は PT4 のまま。環境と発光面の両方に効く）。
+    /// @note  3 つとも期待値は同じで、ノイズだけが違う（済みの条件「次イベント推定だけ・BSDF だけ・MIS の 3 つの平均が許容差で一致する」の比べに使う）。
+    ///        環境の光が off（環境光の色の一様な空）のフレームは、どれでも BSDF のレイだけで数える（計画の問 T30）。発光の三角形の表に無い発光面
+    ///        （スキンの物、表の上限から外れた物。問 C6）も、どれでも BSDF のレイだけで数える。
+    enum class PathTraceEnvironmentSampling : std::uint32_t {
+        Mis = 0,       ///< 環境の次イベント推定（累積和で向きを引き、影のレイ）と BSDF のレイを、2 乗の重みで混ぜる（既定）
+        NextEventOnly, ///< 環境の次イベント推定だけ（BSDF のレイが外れても環境を足さない）
+        BsdfOnly,      ///< BSDF のレイが外れたときだけ（PT3 と同じ）
+        Count,
+    };
+
+    /// @brief パストレースの乱数の形（窓の帯の「乱数」。PathTraceSampler.hlsli の PATH_TRACE_SAMPLER_* と同じ値。PT6 の 6b。計画の問 T34・T35）。
+    ///        どちらも期待値は同じで、ノイズの出方だけが違う。
+    enum class PathTraceSampler : std::uint32_t {
+        Sobol = 0, ///< 4 次元の Sobol を、画素ごとに Owen の形でかき混ぜ、4 次元の組ごとにサンプルの番号も混ぜて引く（既定）
+        Hash,      ///< 画素とサンプルの番号と次元のハッシュ（PT5 までの形。比べ用）
+        Count,
+    };
+
+    /// @brief PathTraceCB::g_ptNonFiniteCounterIndex の「数える UAV が無い」の値（PathTrace.hlsli の PATH_TRACE_NO_NON_FINITE_COUNTER と同じ。PT6）。
+    inline constexpr std::uint32_t kPathTraceNoNonFiniteCounter = 0xFFFFFFFFu;
 
     /// @brief パストレースの計算の定数（EngineAssets/Shaders/PathTrace.hlsli の PathTraceBuffer（b13）と同じ並び。PathTracePass の計算のルートシグネチャのルート CBV で、
     ///        PathTraceCS が読む。PT0〜）。描画の表（ShaderConstants.h の b0〜b10）とは別のルートシグネチャなので、ここに置く（R が触る ShaderConstants.h と分ける。計画の問 T8）。
@@ -58,11 +82,26 @@ namespace Engine {
         std::uint32_t g_ptEnvironmentMapIndex = 0;  ///< 環境のキューブマップの SRV の枡の番号（強さが 0 のフレームは読まない）
         std::uint32_t g_ptWetnessTableOffset = 0;   ///< 幾何ごとの濡れの表（float4 × 幾何の数。濡れ・吸い込み・濡れの粗さ・くぼみの水）の、リングの頭からのバイトの位置（濡れの仕組みの wt5）
         std::uint32_t g_ptWetnessCount = 0;         ///< 幾何ごとの濡れの表の行の数（0 なら読まない。濡れの仕組みの wt5）
-        std::uint32_t g_ptPad2 = 0;
+        std::uint32_t g_ptEnvironmentTableIndex = 0; ///< 環境の累積和（PathTraceEnvironmentTableCS が書く float の並び）の SRV の枡の番号（PT4。計画の問 T29）
+        std::uint32_t g_ptEnvironmentSampling = 0;   ///< 光の引き方（PathTraceEnvironmentSampling。PT4。計画の問 T32）
+        std::uint32_t g_ptLightAliasOffset = 0;      ///< 点とスポットの別名の表（PathTraceLightAlias の並び。光の表と同じ数）の、リングの頭からのバイトの位置（PT4。計画の問 T31）
+        std::uint32_t g_ptEnvironmentTableEnabled = 0; ///< 1 なら環境の累積和がある（環境の光が on で、表を作れた。0 なら環境は BSDF のレイだけ。PT4。計画の問 T30）
+        std::uint32_t g_ptEmissiveTableIndex = 0;      ///< 発光の三角形の表（PathTraceEmissiveTableCS が書く PathTraceEmissiveTriangle の並び）の SRV の枡の番号（PT5。計画 final_pt5.md）
+        std::uint32_t g_ptEmissiveTriangleCount = 0;   ///< 発光の三角形の表の行の数（0 なら発光面は BSDF のレイだけで数える。PT5）
+        std::uint32_t g_ptEmissiveBaseOffset = 0;      ///< 幾何ごとの「表の中の最初の行」の並び（uint × 幾何の数。表に無い幾何は kPathTraceNoEmissiveBase）の、リングの頭からのバイトの位置（PT5）
+        std::uint32_t g_ptEmissiveBaseCount = 0;       ///< 同じ並びの数（幾何の表と同じ数。0 なら読まない。PT5）
+        std::uint32_t g_ptBandRowStart = 0;            ///< この Dispatch が描く行の帯の最初の行（画面を行の帯に分けて流す。PT6 の時間の枠）
+        std::uint32_t g_ptNonFiniteCounterIndex = kPathTraceNoNonFiniteCounter; ///< 有限でない値の数（RWStructuredBuffer<uint> の 1 個）の UAV の枡の番号（無ければ kPathTraceNoNonFiniteCounter。PT6）
+        std::uint32_t g_ptSampler = 0;                 ///< 乱数の形（PathTraceSampler。PT6 の 6b。問 T35）
+        float g_ptLuminanceClamp = 0.0f;               ///< 明るさの上限（2 回目以降の 1 回の寄与の輝度を、色の比を保って縮める。0 なら切る。PT6 の 6c。問 T36・T37）
+        float g_ptRegularization = 0.0f;               ///< 経路の正則化の強さ（2 回目以降の面の粗さを、ここまでの粗さ × 強さ以上にする。0〜1。0 なら切る。PT6 の 6c。問 T38）
     };
-    static_assert(sizeof(PathTraceCB) == 256 && offsetof(PathTraceCB, g_ptWidth) == 128 && offsetof(PathTraceCB, g_ptSceneIndex) == 144 &&
+    static_assert(sizeof(PathTraceCB) == 304 && offsetof(PathTraceCB, g_ptWidth) == 128 && offsetof(PathTraceCB, g_ptSceneIndex) == 144 &&
             offsetof(PathTraceCB, g_ptOutput) == 160 && offsetof(PathTraceCB, g_ptBackground) == 176 && offsetof(PathTraceCB, g_ptSunToLight) == 192 &&
-            offsetof(PathTraceCB, g_ptSunIrradiance) == 208 && offsetof(PathTraceCB, g_ptAmbientColor) == 224 && offsetof(PathTraceCB, g_ptEnvironmentMapIndex) == 240,
+            offsetof(PathTraceCB, g_ptSunIrradiance) == 208 && offsetof(PathTraceCB, g_ptAmbientColor) == 224 && offsetof(PathTraceCB, g_ptEnvironmentMapIndex) == 240 &&
+            offsetof(PathTraceCB, g_ptEnvironmentSampling) == 256 && offsetof(PathTraceCB, g_ptEmissiveTableIndex) == 268 &&
+            offsetof(PathTraceCB, g_ptEmissiveTriangleCount) == 272 && offsetof(PathTraceCB, g_ptBandRowStart) == 284 && offsetof(PathTraceCB, g_ptNonFiniteCounterIndex) == 288 && offsetof(PathTraceCB, g_ptSampler) == 292 &&
+            offsetof(PathTraceCB, g_ptLuminanceClamp) == 296 && offsetof(PathTraceCB, g_ptRegularization) == 300,
         "PathTrace.hlsli's PathTraceBuffer must be updated together.");
 
     /// @brief パストレースの平均を書く全画面の三角形の定数（PathTraceResolvePS.hlsl の PathTraceResolveBuffer（b6）と同じ並び。PT0）。
@@ -125,6 +164,18 @@ namespace Engine {
             offsetof(PathTraceMaterial, m_wetBelowY) == 112,
         "PathTraceScene.hlsli's PATH_TRACE_MATERIAL_* offsets must be updated together.");
 
+    /// @brief 材質の表の行が光るか（発光の三角形の表に入れる候補。PT5。計画 final_pt5.md）。光を当てない材質は入れない（BSDF のレイが当たったら、基本色を返して
+    ///        経路を終える）。Pbr は 発光の色 × 強さ が、Lit・Toon・Game・地形は 強さ と基本色が、0 より大きい物（絵の平均は GPU が見る）。
+    [[nodiscard]] inline bool IsPathTraceEmissiveMaterial(const PathTraceMaterial& row) {
+        if ((row.m_flags & kPathTraceMaterialFlagUnlit) != 0u) {
+            return false;
+        }
+        if (row.m_kind == static_cast<std::uint32_t>(PathTraceMaterialKind::Pbr)) {
+            return row.m_emissive.x > 0.0f || row.m_emissive.y > 0.0f || row.m_emissive.z > 0.0f;
+        }
+        return row.m_emissive.x > 0.0f && (row.m_baseColor.x > 0.0f || row.m_baseColor.y > 0.0f || row.m_baseColor.z > 0.0f);
+    }
+
     /// @brief パストレースの場面の表（RaytracingScene::Build が、パストレースを頼まれたフレームだけ作る。PT1）。
     /// @brief 幾何ごとの濡れの表の 1 行（濡れの仕組みの wt5。問 W5-1 の A'。PathTraceScene.hlsli の LoadPathTraceWetness と同じ並び）。幾何の表（RaytracingGeometryEntry の
     ///        32 バイト。影と遮蔽のレイも読む）は変えず、パストレースの表を作るフレームだけ、材質の表の隣に幾何の数だけ書く。
@@ -143,7 +194,32 @@ namespace Engine {
         std::uint32_t m_wetnessCount = 0;        ///< 幾何ごとの濡れの表の行の数（0 なら無い）
         std::uint64_t m_fingerprint = 0;         ///< 場面の指紋（幾何の表・材質の表・インスタンスの行列とマスク（BLAS の番地は入れない）・スキンの骨の行・モーフの版の
                                                  ///< 64 ビットのハッシュ。変わったらやり直す。計画の問 T14）
+        std::uint32_t m_emissiveGeometryOffset = 0; ///< 発光の幾何の一覧（PathTraceEmissiveGeometry の並び）の、リングの頭からのバイトの位置（PT5）
+        std::uint32_t m_emissiveGeometryCount = 0;  ///< 発光の幾何の一覧の行の数（0 なら発光の三角形の表は空）
+        std::uint32_t m_emissiveTriangleCount = 0;  ///< 一覧の三角形の数の和（kPathTraceMaxEmissiveTriangles まで）
+        std::uint32_t m_emissiveBaseOffset = 0;     ///< 幾何ごとの「表の中の最初の行」の並びの、リングの頭からのバイトの位置（一覧が空なら置かない）
+        std::uint32_t m_emissiveBaseCount = 0;      ///< 同じ並びの数（幾何の表と同じ数。一覧が空なら 0）
     };
+
+    /// @brief 発光の三角形の表の行の数の上限（PathTraceEmissiveTableCS の 1024 × 1024。超えた幾何は表に入れず、BSDF のレイだけで数える。final_pt5.md）。
+    inline constexpr std::uint32_t kPathTraceMaxEmissiveTriangles = 1024u * 1024u;
+    /// @brief 幾何ごとの「表の中の最初の行」の並びの、表に無い印。
+    inline constexpr std::uint32_t kPathTraceNoEmissiveBase = 0xFFFFFFFFu;
+
+    /// @brief 発光の幾何の一覧の 1 行（RaytracingScene がパストレースのフレームだけリングに書き、PathTraceEmissiveTableCS が読む。PathTraceEmissive.hlsli の
+    ///        PATH_TRACE_EMISSIVE_GEOMETRY_* と同じ並び。どちらかを変えたら、同じコミットでもう一方も直す。PT5）。
+    struct PathTraceEmissiveGeometry {
+        std::uint32_t m_entryIndex = 0;     ///< 幾何の表の番号（InstanceID + GeometryIndex）
+        std::uint32_t m_triangleCount = 0;  ///< 三角形の数（サブメッシュのインデックスの数 ÷ 3）
+        std::uint32_t m_firstTriangle = 0;  ///< 発光の三角形の表の中の最初の行
+        std::uint32_t m_materialIndex = 0;  ///< 材質の表の番号
+        std::array<float, 12> m_objectToWorld{}; ///< インスタンスの行列（D3D12_RAYTRACING_INSTANCE_DESC::Transform と同じ 3 行 4 列。行ごとに float4）
+    };
+    static_assert(sizeof(PathTraceEmissiveGeometry) == 64 && offsetof(PathTraceEmissiveGeometry, m_objectToWorld) == 16,
+        "PathTraceEmissive.hlsli's PATH_TRACE_EMISSIVE_GEOMETRY_* must be updated together.");
+
+    /// @brief 発光の三角形の表の 1 行のバイトの数（PathTraceEmissive.hlsli の PathTraceEmissiveTriangle: ワールドの頂点 3 つ、幾何の表の番号、三角形の番号、累積和）。
+    inline constexpr std::uint32_t kPathTraceEmissiveTriangleSize = 48;
 
     inline constexpr std::uint64_t kPathTraceFingerprintSeed = 0xCBF29CE484222325ull; ///< FNV-1a の 64 ビットの始めの値
 

@@ -51,6 +51,13 @@ namespace Engine {
         m_services.reset();
     }
 
+    void World::UnloadCurrentScene() {
+        if (m_sceneManager != nullptr) {
+            m_sceneManager->UnloadAll();
+        }
+        m_fixedAccumulator = 0.0f;
+    }
+
     void World::ApplyPendingSceneChange() {
         if (m_sceneManager == nullptr || !m_sceneManager->Apply(*this, *m_services, m_nextSceneId)) {
             return;

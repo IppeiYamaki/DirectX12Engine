@@ -36,13 +36,14 @@ namespace Engine {
     ///        （Material のシェーダーは使わない）。深度は比べて書き、混ぜない（混ぜて描く Material も、不透明として描く。切り抜きは効く）。両面の Material は裏も描く。
     ///        バッファの番号と群は、MaterialCB の写しの g_custom[0] に、群の LOD の段（「色分け: LOD の段」）は [1].x に書く（Material の自由な値のこの 2 か所は、草木では Engine が上書きする）。物の行列と影を受ける印は、物の表（b1 に、要求の番号を置く。DOD-1 の ③）。
     ///        視点が 2 つ（Debug の Scene の窓）のフレームは、視点ごとに 1〜4 を記録する（同じバッファを使い回す。主のスレッドが順に記録し、GPU も順に流す）。
-    ///        草木は影を受ける。レイの影と遮蔽（AO）の加速構造には入らない（計画の問 9）。
+    ///        草木は影を受ける。レイの影と遮蔽（AO）の加速構造には入らない（計画の問 9。レイの影のフレームの草木の影は、影の絵を重ねる。T1 の形 M）。
     ///        メインの視点で HiZPass がこのフレームの深度の山を作ってあれば、2 の計算シェーダーが山で隠れた 1 本も外す（遮蔽のカリング。DOD-2 の ⑦。
     ///        編集用の視点と、山の無いフレームは試さない）。
     ///        定数の切り出しでリングが溢れた要求は描かない（Error は UploadRing が出す。引数は「描く数 0」のままなので、状態は COMMON へ戻して終える）。
     ///        影を落とす印の型（VegetationItem::m_shouldCastShadows）は、影の束で、段ごとに光の箱（近い面では切らない）でカリングし直し、標準の
     ///        VegetationShadow（頂点 VegetationShadowVS、切り抜きの Material だけ ShadowCutoutPS）で深度だけを描く（IShadowCasterDrawer。ShadowPass が呼ぶ。
-    ///        LOD はメインの視点のカメラの位置で選ぶ。ワーカーのスレッドで呼ばれるので、パスの持ち物を書き換えない。b③）。
+    ///        LOD はメインの視点のカメラの位置で選び、型の m_shadowLodShift だけ粗くする。ワーカーのスレッドで呼ばれるので、パスの持ち物を書き換えない。b③）。
+    ///        レイの影のフレームも、同じ形で影の絵に描く（ShadowPass は物の要求を描かず、草木だけを描く。T1 の形 M）。
     ///        風（b③ の風）: 木の型（VegetationItem::m_hasTreeWind。形が風の重みの流れを持つ）は標準の VegetationTree / VegetationTreeShadow で描き、
     ///        スロット 5 に風の重みを置く。風の値と流れるノイズの絵の番号は、MaterialCB の写しの g_custom[1].yzw・[2]・[3].x に書く（WriteWindConstants）。
     class VegetationPass final : public IRenderPass, public IShadowCasterDrawer {
@@ -65,8 +66,15 @@ namespace Engine {
         [[nodiscard]] bool IsReplacedByPathTrace() const override { return true; } ///< パストレースの視点では描かない（PT0）
         [[nodiscard]] RecordingBatch GetRecordingBatch() const override { return RecordingBatch::Scene; } ///< 場面の束（7d の ③）
 
+        /// @brief この視点で Draw がカリングした草木のうち、風で揺れる型の速度を、今の描く先（速度の的）に描く（MotionVectorPass が、動いた物の速度の後に、
+        ///        同じ視点・同じ束で呼ぶ。TAA の t2-6）。Draw が COMMON に戻した見える列と引数を、中身（この視点のカリングの結果）のまま読む状態へ移し、群ごとに
+        ///        同じ ExecuteIndirect を、標準の MotionVectorVegetation / MotionVectorVegetationTree で記録して、COMMON へ戻す。深度は使わず（速度の的は深度を
+        ///        持たない）、PS が切り抜きの穴と、場面の深度（番号 5。MotionVectorPass が置いた物）より奥の画素を捨てる。風の無い型と、草木の GameObject の動きは描かない。
+        void DrawVelocity(RenderContext& context);
         /// @brief 影を落とす印の型を、段ごとにカリングして影の絵へ深度で描く（ShadowPass が影の束で呼ぶ。IShadowCasterDrawer。b③）。
         void DrawShadowCasters(RenderContext& context, const ShadowCasterTargets& targets) const override;
+        /// @brief 影を落とす印の型の要求が、このフレームにあるか（影の束を描けるパスの時だけ。IShadowCasterDrawer。T1）。
+        [[nodiscard]] bool HasShadowCasters(const RenderFrame& frame) const override;
 
     private:
         /// @brief この視点でカリングして描く 1 つの要求。
@@ -101,6 +109,8 @@ namespace Engine {
         std::shared_ptr<Shader> m_shadowShader;                              ///< 標準の VegetationShadow のシェーダー（影の深度。b③）
         std::shared_ptr<Shader> m_treeShader;                                ///< 標準の VegetationTree のシェーダー（木の型。風の重みの流れを読む。b③ の風）
         std::shared_ptr<Shader> m_treeShadowShader;                          ///< 標準の VegetationTreeShadow のシェーダー（木の型の影）
+        std::shared_ptr<Shader> m_velocityShader;                            ///< 標準の MotionVectorVegetation のシェーダー（速度。TAA の t2-6）
+        std::shared_ptr<Shader> m_velocityTreeShader;                        ///< 標準の MotionVectorVegetationTree のシェーダー（木の型の速度）
         std::unique_ptr<Texture> m_windNoise;                                ///< 流れるノイズの絵（BuildVegetationWindNoise。Initialize で作る。無ければ波なし）
         RenderSystem* m_renderSystem = nullptr;                              ///< 借用（Finalize で影の描き手の登録を外す。b③）
         std::shared_ptr<ComputeShader> m_cullShader;                         ///< カリングの計算シェーダー（RenderSystem が Finalize まで持つ物を共有する）

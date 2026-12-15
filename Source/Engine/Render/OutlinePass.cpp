@@ -15,6 +15,7 @@
 #include "Engine/Graphics/PipelineStateCache.h"
 #include "Engine/Graphics/Shader.h"
 #include "Engine/Graphics/UploadRing.h"
+#include "Engine/Render/MeshShaderPath.h"
 #include "Engine/Render/RenderFrame.h"
 #include "Engine/Render/RenderSystem.h"
 #include "Engine/Utility/Assert.h"
@@ -25,21 +26,6 @@ namespace Engine {
     namespace {
         /// @brief 倍率を持たない Mesh に置く 1.0 を切り出す境界（頂点バッファに 256 の境界は要らない。SkinnedDrawBindings の 0 の差分と同じ）。
         constexpr std::uint32_t kOutlineScaleOneAlignment = 16;
-
-        /// @brief DispatchMesh の 1 つの軸のグループの数の上限（D3D12 の決まり。サブメッシュのメッシュレットがこれより多ければ描かない。人の大きさのモデルでは起きない）。
-        constexpr std::uint32_t kMaxDispatchMeshGroups = 65535;
-
-        /// @brief 倍率を持たない Mesh のスロット 1 に置く 1.0 を、このフレームのリングに 1 つ書く。
-        /// @return GPU の番地。リングが溢れたら 0（Error は UploadRing が出す）
-        [[nodiscard]] std::uint64_t WriteOutlineScaleOne(UploadRing& ring) {
-            const std::optional<UploadAllocation> allocation = ring.TryAllocate(sizeof(float), kOutlineScaleOneAlignment);
-            if (!allocation) {
-                return 0;
-            }
-            const float one = 1.0f;
-            std::memcpy(allocation->m_cpu, &one, sizeof(one));
-            return allocation->m_gpu;
-        }
 
         /// @brief メッシュシェーダーの要求の MeshletCB（Mesh の生の SRV の番号と、描くサブメッシュのメッシュレットの範囲。スキンの要求は、頂点モーフの差分の
         ///        リングの中の位置も（差分の無い物と、このフレームに写していない物は kMeshletNoBuffer で、0 を読む）。7b）。
@@ -65,6 +51,29 @@ namespace Engine {
     } // namespace
 
     OutlinePass::~OutlinePass() { Finalize(); }
+
+    OutlineCB OutlinePass::MakeOutlineConstants(const Material& material, int renderHeight) {
+        OutlineCB constants{};
+        constants.g_outlineColor = ToShaderColor(material.GetOutlineColor()); // 色はシェーダーの値に（9e1）
+        constants.g_outlineSize = material.GetOutlineSize();
+        constants.g_outlineAveragedNormals = material.IsOutlineAveragedNormalsEnabled() ? 1u : 0u;
+        constants.g_outlineLightingMix = material.GetOutlineLightingMix();
+        // 画面の太さの形は、太さを今の描く大きさの高さのピクセル数にする（シェーダーが、その深さの 1 ピクセルのワールドの大きさを掛ける。9m8c）
+        if (material.GetOutlineWidthSpace() == OutlineWidthSpace::Screen) {
+            constants.g_outlineScreenPixels = material.GetOutlineSize() * kOutlineScreenHeightRatioPerSize * static_cast<float>(std::max(renderHeight, 0));
+        }
+        return constants;
+    }
+
+    std::uint64_t OutlinePass::WriteOutlineScaleOne(UploadRing& ring) {
+        const std::optional<UploadAllocation> allocation = ring.TryAllocate(sizeof(float), kOutlineScaleOneAlignment);
+        if (!allocation) {
+            return 0;
+        }
+        const float one = 1.0f;
+        std::memcpy(allocation->m_cpu, &one, sizeof(one));
+        return allocation->m_gpu;
+    }
 
     bool OutlinePass::Initialize([[maybe_unused]] GraphicsDevice& device, RenderSystem& renderSystem) {
         if (m_pipelineStates != nullptr) {
@@ -158,17 +167,7 @@ namespace Engine {
             }
             // 並べ替えてあるので、同じ Material が続く間は書き直さない
             if (item.m_material != boundMaterial) {
-                OutlineCB outlineConstants{};
-                outlineConstants.g_outlineColor = ToShaderColor(item.m_material->GetOutlineColor()); // 色はシェーダーの値に（9e1）
-                outlineConstants.g_outlineSize = item.m_material->GetOutlineSize();
-                outlineConstants.g_outlineAveragedNormals = item.m_material->IsOutlineAveragedNormalsEnabled() ? 1u : 0u;
-                outlineConstants.g_outlineLightingMix = item.m_material->GetOutlineLightingMix();
-                // 画面の太さの形は、太さを今の出力の高さのピクセル数にする（シェーダーが、その深さの 1 ピクセルのワールドの大きさを掛ける。9m8c）
-                if (item.m_material->GetOutlineWidthSpace() == OutlineWidthSpace::Screen) {
-                    outlineConstants.g_outlineScreenPixels =
-                        item.m_material->GetOutlineSize() * kOutlineScreenHeightRatioPerSize * static_cast<float>(std::max(context.m_outputHeight, 0));
-                }
-                if (!m_outlineConstants.WriteAndBind(ring, commandList, kRootParameterOutlineCB, outlineConstants)) {
+                if (!m_outlineConstants.WriteAndBind(ring, commandList, kRootParameterOutlineCB, MakeOutlineConstants(*item.m_material, context.m_renderHeight))) {
                     return; // リングが溢れた（Error は UploadRing が出す）。この要求から後は描かない
                 }
                 boundMaterial = item.m_material;
